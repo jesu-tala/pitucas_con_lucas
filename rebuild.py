@@ -160,7 +160,12 @@ debug_block = anchor + "\n\n" + indent + """window.__debug = {
 """ + indent + """  renderMenuView: renderMenuView, fechaHoraSnapshot: fechaHoraSnapshot,
 """ + indent + """  bytesDe: bytesDe, MAX_BYTES_BLOB: MAX_BYTES_BLOB, updateSyncIndicator: updateSyncIndicator,
 """ + indent + """  respaldoInfo: respaldoInfo, DIAS_PARA_RECORDAR_RESPALDO: DIAS_PARA_RECORDAR_RESPALDO,
-""" + indent + """  get ultimoRespaldo(){ return ultimoRespaldo; }, set ultimoRespaldo(v){ ultimoRespaldo = v; }
+""" + indent + """  get ultimoRespaldo(){ return ultimoRespaldo; }, set ultimoRespaldo(v){ ultimoRespaldo = v; },
+""" + indent + """  periodoDe: periodoDe, periodoDeTx: periodoDeTx, periodoActual: periodoActual, rangoDePeriodo: rangoDePeriodo,
+""" + indent + """  setDiaInicioPeriodo: setDiaInicioPeriodo, getDiaInicioPeriodo: getDiaInicioPeriodo, aplicarDiaInicioPeriodo: aplicarDiaInicioPeriodo,
+""" + indent + """  sumarPeriodos: sumarPeriodos, periodosDelAnio: periodosDelAnio, etiquetaRango: etiquetaRango, etiquetaRangoAnio: etiquetaRangoAnio,
+""" + indent + """  diaDelPeriodo: diaDelPeriodo, proximoReinicio: proximoReinicio, fechaLocalISO: fechaLocalISO,
+""" + indent + """  sueldoEsperadoPara: sueldoEsperadoPara, umbralesPendientesDeAviso: umbralesPendientesDeAviso, txsOfMonth: txsOfMonth, asegurarPeriodosDeTransacciones: asegurarPeriodosDeTransacciones
 """ + indent + """};"""
 
 inline_js_debug = inline_js.replace(anchor, debug_block, 1)

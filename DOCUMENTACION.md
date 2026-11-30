@@ -85,6 +85,10 @@ src/
                          CATEGORIES, PAYMENT_METHODS, BUDGETS, INVESTMENT_GOALS, PLATFORM_DATA,
                          PLANNER, GROUPS, etc. — ver sección 3) y sus setters (ver más
                          abajo, "por qué hay setXxx() en vez de reasignar directo")
+  periodo.ts          — EL período contable: periodoDe(fecha, categoria?), periodoDeTx(tx),
+                         rangoDePeriodo(clave), periodoActual(), el ajuste diaInicioPeriodo y
+                         las etiquetas de rango. Hoja del grafo de imports (no importa nada de
+                         state/helpers/views) a propósito; ver "Período contable" en la sección 3
   helpers.ts          — formateo de moneda/fecha y demás utilidades sin estado propio
   shared-expenses.ts  — motor de balances de gastos compartidos (funciones puras) +
                          regenerateInstallmentsFor (cuotas de tarjeta)
@@ -262,11 +266,46 @@ Supabase (ver sección 5) o a un respaldo JSON descargable (Menú → Respaldo e
   pertenecería. Viaja en el blob como todo lo demás, así que el modo demo no expone las notas
   reales sin necesidad de ningún caso especial (entrar reemplaza el estado entero, salir lo
   restaura — ver `enterDemoMode`/`exitDemoMode` en `demo.ts`).
-- **`MONTHS`** / **`MONTH_LABEL`**: lista de meses "conocidos" por la app (crece cuando una
-  cuota o una transacción nueva cae en un mes que todavía no existía) — **no** es lo mismo que
-  "los 12 meses del año calendario" (ver `fullYearMonths(year)` /
-  `inversionesMonthsCalendarYear()`, que generan Jan-Dec del año actual sin tocar `MONTHS`, para
-  gráficos que siempre deben mostrar el año completo).
+- **Período contable (`src/periodo.ts`)**: la app no agrupa por mes calendario sino por
+  **período**, configurable con `diaInicioPeriodo` (entero 1-28, por defecto 1; Menú → "Inicio
+  del mes"; viaja en el blob como `diaInicioPeriodo`, un blob sin él arranca en 1). La clave sigue
+  siendo `"YYYY-MM"` y el período se **nombra por el mes en que termina**: con inicio 20,
+  `"2026-12"` = 20 nov – 19 dic 2026. Regla: si `diaInicioPeriodo > 1` y el día de la fecha es
+  `>= diaInicioPeriodo`, el período es el mes siguiente. Con inicio 1 el período ES el mes
+  calendario, idéntico a como era antes de existir esto.
+  - **Una sola fuente**: nadie deriva el mes por su cuenta (nada de `fecha.slice(0,7)`,
+    `getMonth()`, `toISOString()`); todo pasa por `periodoDe`/`periodoDeTx`/`periodoActual`/
+    `rangoDePeriodo`. `txsOfMonth(clave)` filtra por `periodoDeTx`. El tipo `Periodo` (string
+    "marcado") lo fabrican solo las funciones de `periodo.ts`.
+  - **El período no se guarda en la transacción**: se calcula siempre desde `fecha`. Cambiar el
+    día de inicio recalcula todo sin tocar ningún dato (`aplicarDiaInicioPeriodo` solo completa
+    `MONTHS` y vuelve al período de hoy).
+  - **Zona horaria**: las fechas son texto `"YYYY-MM-DD"` y aritmética pura; "hoy" sale de la hora
+    LOCAL (`fechaLocalISO`). Una compra del 19 a las 23:30 en Chile cae en el período que cierra
+    ese día (en UTC ya sería el 20).
+  - **Imputar al mes de llegada** (`Category.imputaAlMesDeLlegada`, solo categorías de ingreso,
+    Menú → Categorías): usa el mes calendario de la fecha en vez de la regla del día de inicio. El
+    sueldo del 30 nov paga lo facturado hasta el 19 nov, así que cae en `"2026-11"`. Una
+    transacción repartida en varias categorías usa esa regla solo si TODAS la piden. Mientras el
+    sueldo del período no llega, Balance muestra "Sueldo esperado: [fecha]" (`sueldoEsperadoPara`),
+    que nunca suma. **No** está activada para inversión (decisión pendiente de la usuaria).
+  - **Año**: el año de un período es el de su clave (`periodosDelAnio(año)` = `YYYY-01…YYYY-12`);
+    con inicio 20 el año va del 20 dic anterior al 19 dic. Balance anual, Evolución, el "Objetivo
+    de inversión [año]" y las rachas usan eso.
+  - **Cuotas**: cada cuota tiene su propia fecha de cobro y cae en el período de ESA fecha.
+  - **Datos guardados con clave `"YYYY-MM"`** (`notasCategoria`, `metasTotalChecks`,
+    `presupuestoAvisosEnviados`, `valorHistorial`, `startMonth`) **no se migran**: la clave sigue
+    siendo la misma, solo cambia el rango que cubre. Antes de activar un inicio distinto de 1 conviene
+    descargar un respaldo JSON; volver a 1 lo deja todo como estaba.
+  - **Reconciliación**: el corte propio de cada tarjeta (`diaCorte`) sigue mandando; si ninguna
+    tarjeta tiene uno, usa el global (`diaInicio - 1`). Con inicio 1 no hay corte global.
+  - **Alertas push**: las calcula la app (`umbralesPendientesDeAviso`, sobre `periodoActual()`),
+    no el Apps Script ni el Worker (que solo importan correos / reenvían el push).
+- **`MONTHS`** / **`MONTH_LABEL`**: lista de **períodos** "conocidos" por la app (crece cuando una
+  cuota o una transacción nueva cae en un período que todavía no existía; `asegurarPeriodosDeTransacciones`
+  la completa al cargar y al cambiar el día de inicio) — **no** es lo mismo que "los 12 períodos
+  del año" (ver `fullYearMonths(year)` / `inversionesMonthsCalendarYear()`, que usan
+  `periodosDelAnio` sin tocar `MONTHS`, para gráficos que siempre deben mostrar el año completo).
 - **`state`**: UI-only (tab activo, qué sheet está abierto, borradores en edición, modo demo,
   filtros, drag-and-drop de sub-tabs, etc.) — nunca se persiste tal cual, solo los datos de
   arriba.
@@ -569,7 +608,8 @@ Usa **Supabase** (`@supabase/supabase-js@2`, cargado por CDN). Dos tablas:
 - `app_state` (`household_id → data jsonb`): un solo blob JSON con **todo** el estado
   persistible (`buildFullStateBlob()` / `applyStateBlob()`), incluyendo `transacciones`,
   `categorias`, `mediosPago`, `presupuestos`, `metasGastoPct`, `datosTransferencia`,
-  `metasInversion`, `plataformas`, `planificador`, `metasTotalChecks`, `months`, `monthLabel`.
+  `metasInversion`, `plataformas`, `planificador`, `metasTotalChecks`, `months`, `monthLabel`,
+  `diaInicioPeriodo`.
 
 Flujo: al cargar, `sb.auth.getSession()` decide si hay sesión → `onAuthenticated(user)` busca
 el hogar y carga (o crea, si es cuenta nueva, `emptyAppStateBlob()`) su `app_state`, oculta el
@@ -699,6 +739,14 @@ es un script Node independiente.
   ingresos/gastos/inversiones por mes, totales de plataformas, etc.) directamente desde `TRANSACTIONS` y
   compara contra lo que la UI muestra en cada vista, para atrapar discrepancias entre vistas
   (ej. Balance vs. Evolución vs. Inversiones) que un test puntual no vería.
+- **`audit_periodo.js`** / **`shot_periodo_pantallas.js`**: el período contable. El primero fija la
+  regla pura (inicio 1 = mes calendario; con inicio 20 el 19 nov es `"2026-11"` y el 20 nov
+  `"2026-12"`; cambio de año; `rangoDePeriodo`; la trampa de zona horaria con el reloj congelado a
+  las 23:30 en Chile; sueldo imputado; gasto del día 20; cuotas en 3 períodos; alertas push;
+  cambiar el día sin modificar transacciones; blob; corte de reconciliación; "sueldo esperado").
+  El segundo toca la app: el ajuste en el Menú, el selector con su rango, Balance ("Día X de N"),
+  Presupuesto ("Se reinicia el…"), Evolución y la opción de la categoría. `openApp({timezoneId,
+  fixedNow})` congela el reloj para estos casos.
 - **`audit_gastos_compartidos.js`**: mismo patrón que `audit_consistency.js` pero para el motor
   de balances de grupos — fixture de 3 participantes (uno sin cuenta) inyectada directo por
   `window.__debug` (`GROUPS`/`GROUP_PARTICIPANTS`/`SHARED_EXPENSES`/`PAID_BALANCES`), y

@@ -1,3 +1,4 @@
+import { periodoActual, periodoDeTx, periodosDelAnio, etiquetaRango, etiquetaRangoAnio } from '../periodo';
 import { esc } from '../esc';
 import { catInfo, aggregatedTxAmount, catDeInversionCuenta, incomeNatureAmount, incomeNatureOf, metasContables, termChip, txsOfMonth } from '../helpers';
 import { ICONS } from '../icons';
@@ -92,7 +93,7 @@ export function yearTotals(year){
 export let PROJECTION_ASSUMPTIONS = {retornoAnual:6};
 
 export function projectedContributions(mesesPromedio, aniosProyeccion){
-  const mesActual = todayISO().slice(0,7);
+  const mesActual = periodoActual();
   const mesesConDatos = MONTHS.filter(m=>m<=mesActual).slice(-mesesPromedio);
   const promedioMensual = mesesConDatos.length
     ? mesesConDatos.reduce((s,m)=>s+monthTotals(m).inversiones,0)/mesesConDatos.length
@@ -190,7 +191,7 @@ export function metaAportadoNeto(meta){
 export function metaHistorialAt(meta, monthKey){
   const start = meta.startMonth || monthKey;
   if(monthKey < start) return null;
-  const contribs = metaContribTxs(meta).filter(t=>t.fecha.slice(0,7)<=monthKey)
+  const contribs = metaContribTxs(meta).filter(t=>periodoDeTx(t)<=monthKey)
     .reduce((s,t)=>s+metaContribAmount(t, meta.id), 0);
   return (meta.startingAmount||0) + contribs;
 }
@@ -199,7 +200,7 @@ export function metaHistorialAt(meta, monthKey){
 // currentMonthIndex()). Built independently of MONTHS itself (rather than filtering it) because
 // a goal can start earlier than MONTHS' own earliest entry.
 export function metaMonths(meta){
-  const start = meta.startMonth || todayISO().slice(0,7);
+  const start = meta.startMonth || periodoActual();
   const end = MONTHS[MONTHS.length-1] || start;
   const out = [];
   let y = parseInt(start.slice(0,4),10), m = parseInt(start.slice(5,7),10);
@@ -281,12 +282,12 @@ export function annualInvestmentGoalProgress(year){
   const objetivoAnual = fixedGoals.reduce((s,m)=>s+(m.aporteMensualMeta||0), 0) * 12;
   const aporteAnio = fixedGoals.reduce((s,m)=>
     s + metaContribTxs(m)
-      .filter(t=>t.fecha.slice(0,4)===year && t.estado!=='no_es_gasto')
+      .filter(t=>periodoDeTx(t).slice(0,4)===year && t.estado!=='no_es_gasto')
       .reduce((s2,t)=>s2+metaContribAmount(t, m.id), 0)
   , 0);
   let otrosAporteAnio = 0;
   TRANSACTIONS.forEach(t=>{
-    if(t.tipo!=='inversion' || t.estado==='no_es_gasto' || t.fecha.slice(0,4)!==year) return;
+    if(t.tipo!=='inversion' || t.estado==='no_es_gasto' || periodoDeTx(t).slice(0,4)!==year) return;
     t.categorias.forEach(c=>{
       if(fixedGoalIds.has(c.cat)) return;              // ya contado en aporteAnio
       if(!catDeInversionCuenta(c.cat)) return;         // plataforma cerrada o categoría huérfana
@@ -304,8 +305,8 @@ export function annualInvestmentGoalProgress(year){
 // goal's checks. This used to not generate any streak, unlike the per-platform goals, which
 // did show one.
 export function metaTotalRacha(){
-  const year = todayISO().slice(0,4);
-  const mesActual = todayISO().slice(0,7);
+  const year = periodoActual().slice(0,4);
+  const mesActual = periodoActual();
   const months = fullYearMonths(year).filter(m=>m<=mesActual);
   let racha = 0;
   for(let i=months.length-1;i>=0;i--){
@@ -315,7 +316,7 @@ export function metaTotalRacha(){
   return racha;
 }
 export function renderTotalChecksGrid(){
-  const year = todayISO().slice(0,4);
+  const year = periodoActual().slice(0,4);
   const months = fullYearMonths(year);
   const racha = metaTotalRacha();
   const cells = months.map(m=>{
@@ -382,9 +383,9 @@ export function renderGoalEditForm(meta, plataformaId?){
 // future months look the same as "unmarked" — there's no way to tell "hasn't arrived yet" apart
 // from "you didn't mark it", and that's fine.
 export function metaChecksMonths(meta){
-  const year = todayISO().slice(0,4);
+  const year = periodoActual().slice(0,4);
   const tracked = metaMonths(meta);
-  const start = tracked.length ? tracked[0] : todayISO().slice(0,7);
+  const start = tracked.length ? tracked[0] : periodoActual();
   return fullYearMonths(year).filter(m=>m>=start);
 }
 export function renderGoalCard(meta){
@@ -460,19 +461,17 @@ export function renderGoalCard(meta){
 // their labels on the fly, without touching the global MONTHS (that would break the rest of
 // the app: Balance navigation, goals, platforms, etc).
 export function fullYearMonths(year){
-  const out = [];
-  for(let m=1;m<=12;m++){
-    const key = year+'-'+String(m).padStart(2,'0');
-    if(!MONTH_LABEL[key]) MONTH_LABEL[key] = monthLabelFor(key);
-    out.push(key);
-  }
+  // Los 12 períodos del año (ver periodosDelAnio en periodo.ts): con inicio 20, el año va del 20
+  // dic anterior al 19 dic. Acá solo se les agrega la etiqueta.
+  const out = periodosDelAnio(year);
+  out.forEach(key=>{ if(!MONTH_LABEL[key]) MONTH_LABEL[key] = monthLabelFor(key); });
   return out;
 }
 
 export function renderEvolutionView(){
-  const year = todayISO().slice(0,4);
+  const year = periodoActual().slice(0,4);
   const months = fullYearMonths(year);
-  const mesActual = todayISO().slice(0,7);
+  const mesActual = periodoActual();
   const selMonth = (state.evolutionSelectedMonth && months.includes(state.evolutionSelectedMonth)) ? state.evolutionSelectedMonth : mesActual;
   const sel = monthTotals(selMonth);
 
@@ -505,13 +504,13 @@ export function renderEvolutionView(){
       legendRow+
       buildEvolutionBars(months, selMonth)+
       '<div class="evo-caption muted">Toca un mes para ver el detalle</div>'+
-      '<div class="evo-detail-month">'+MONTH_LABEL[selMonth]+'</div>'+
+      '<div class="evo-detail-month">'+MONTH_LABEL[selMonth]+(etiquetaRango(selMonth) ? ' · '+etiquetaRango(selMonth) : '')+'</div>'+
       detailRow+
     '</div>'+
 
     '<div class="section-title">Total del año '+yr.year+'</div>'+
     '<div class="card evo-card">'+
-      '<div class="evo-detail-month">Enero – Diciembre '+yr.year+'</div>'+
+      '<div class="evo-detail-month">'+(etiquetaRangoAnio(yr.year) || 'Enero – Diciembre '+yr.year)+'</div>'+
       yearRow+
       // Composition (donut by category, Fijo/Variable/Inversión) lives in Balance, not here --
       // this is just a text link out, never a duplicated chart (Evolución stays "how things

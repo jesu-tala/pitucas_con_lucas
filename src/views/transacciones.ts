@@ -1,3 +1,5 @@
+import { periodoDe, periodoDeTx } from '../periodo';
+import { monthLabelFor } from '../shared-expenses';
 import { esc } from '../esc';
 import { allCollected, capitalizeFirst, catInfo, categoryFilterMatches, dayLabel, netExpenseTx, netIncomeTx, lastSalaryTx, paymentMethodInfo, paymentMethodTagIcon, currentMonthHasSalary, pendingEffectiveAmount, hasReceivableType } from '../helpers';
 import { categoryColorVars } from '../category-colors';
@@ -27,8 +29,8 @@ function applyCommonFilters(list){
     // A Balance drill-down (see the data-cat click handler in events.ts) can hand this either a
     // 'YYYY-MM' month or a bare 'YYYY' year (Balance's año mode) -- length tells them apart.
     list = state.categoryFilterMonth.length===4
-      ? list.filter(t=>t.fecha.slice(0,4)===state.categoryFilterMonth)
-      : list.filter(t=>t.fecha.slice(0,7)===state.categoryFilterMonth);
+      ? list.filter(t=>periodoDeTx(t).slice(0,4)===state.categoryFilterMonth)
+      : list.filter(t=>periodoDeTx(t)===state.categoryFilterMonth);
   }
   if(state.searchQuery.trim()){
     const q = normalize(state.searchQuery);
@@ -248,11 +250,14 @@ export function renderTransactionsView(){
 
   let sueldoBanner = '';
   if(state.filter==='todas' && !state.categoryFilter && !state.searchQuery.trim()){
-    const ym = todayISO().slice(0,7);
+    // El período DEL SUELDO (que puede ser el mes calendario, si se imputa al mes de llegada),
+    // no el período en curso: el texto dice "tu sueldo de noviembre" y la marca de "todavía no"
+    // se guarda contra ese mismo período.
+    const ym = periodoDe(todayISO(), 'sueldo');
     const last = lastSalaryTx();
     if(last && !currentMonthHasSalary() && state.salaryBannerDismissedMonth!==ym){
       sueldoBanner = '<div class="card sueldo-suggestion">'+
-        '<div class="sueldo-suggestion-title">¿Ya te llegó tu sueldo de '+(MONTH_LABEL[ym]||ym)+'?</div>'+
+        '<div class="sueldo-suggestion-title">¿Ya te llegó tu sueldo de '+(MONTH_LABEL[ym]||monthLabelFor(ym))+'?</div>'+
         '<div class="sueldo-suggestion-sub">Como no manda correo, no se agrega sola — la última vez fue '+money(last.monto)+'.</div>'+
         '<div class="sueldo-suggestion-actions">'+
           '<button class="chip" data-dismiss-salary-suggestion>Todavía no</button>'+
@@ -312,8 +317,8 @@ export function renderCuotasProximasBanner(){
 // or adjust it (if it did) before saving — it's never saved on its own without her seeing it first.
 export function openSalarySuggestionSheet(lastId){
   const last = getTx(lastId);
-  const ym = todayISO().slice(0,7);
-  const mesNombre = (MONTH_LABEL[ym]||'').split(' ')[0] || '';
+  const ym = periodoDe(todayISO(), 'sueldo');
+  const mesNombre = (MONTH_LABEL[ym]||monthLabelFor(ym)||'').split(' ')[0] || '';
   openNewTxSheet('ingreso');
   state.draftTx.comercio = mesNombre ? ('Sueldo '+mesNombre) : 'Sueldo';
   state.draftTx.monto = last ? last.monto : 0;

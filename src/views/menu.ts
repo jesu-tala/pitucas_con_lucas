@@ -1,3 +1,4 @@
+import { periodoActual, periodoDe, periodoDeTx, getDiaInicioPeriodo, normalizarDiaInicio, sumarPeriodos } from '../periodo';
 import { esc } from '../esc';
 import { catInfo, dayLabel, txsOfMonth } from '../helpers';
 import { categoriesCollidingWithHue, categoryColorVars, categoryFillCss, nextCategoryHue } from '../category-colors';
@@ -7,7 +8,7 @@ import { buildReconcileDiff, movementLineId, statementPeriod, isProtectedOrigin 
 import { navPush, navPeek } from '../nav';
 import { ensureMonthExists, participantHasHistory, participantIdForUser } from '../shared-expenses';
 import { getTx, segmentedHtml } from '../sheet';
-import { CATEGORIES, TRANSFER_INFO, SHARED_EXPENSES, GROUPS, GROUP_PARTICIPANTS, GROUP_CATEGORY_RULES, CATEGORY_MAPPINGS, PAYMENT_METHODS, BUDGETS, BUDGET_ALERTS_SENT, TRANSACTIONS, fmt, importIdCounter, money, nextImportId, setSharedExpenses, setGroups, setGroupParticipants, setCategoryMappings, setPaidBalances, state, todayISO, ultimoRespaldo, setUltimoRespaldo} from '../state';
+import { MONTHS_LONG, CATEGORIES, TRANSFER_INFO, SHARED_EXPENSES, GROUPS, GROUP_PARTICIPANTS, GROUP_CATEGORY_RULES, CATEGORY_MAPPINGS, PAYMENT_METHODS, BUDGETS, BUDGET_ALERTS_SENT, TRANSACTIONS, fmt, importIdCounter, money, nextImportId, setSharedExpenses, setGroups, setGroupParticipants, setCategoryMappings, setPaidBalances, state, todayISO, ultimoRespaldo, setUltimoRespaldo} from '../state';
 import { convertirUSDaCLP, tipoCambioUSDCLP } from '../currency';
 import { OCR_WORKER_URL, PUSH_WORKER_URL, VAPID_PUBLIC_KEY, boletaWorkerConfigured, buildFullStateBlob, currentHouseholdId, currentUser, saveTimer, sb, translateAuthError, writeStateToSupabase } from '../supabase';
 import { CategoryMapping, Transaction } from '../types';
@@ -180,6 +181,7 @@ export function renderMenuMain(){
   const nReglas = groupedRules().length;
   const items = [
     {section:'cuenta', icon:'lockSmall', label:'Mi cuenta', sub: currentUser ? currentUser.email : 'Sesión'},
+    {section:'periodo', icon:'calendar', label:'Inicio del mes', sub: getDiaInicioPeriodo()>1 ? 'El mes parte el día '+getDiaInicioPeriodo() : 'El mes parte el día 1 (calendario)'},
     {section:'categorias', icon:'tags', label:'Categorías', sub: Object.keys(CATEGORIES).length+' categorías'},
     {section:'medios', icon:'card', label:'Medios de pago', sub: Object.keys(PAYMENT_METHODS).length+' medios de pago'},
     {section:'reglas', icon:'lockSmall', label:'Reglas de clasificación', sub: nReglas+' regla'+(nReglas===1?'':'s')+' automática'+(nReglas===1?'':'s')},
@@ -203,6 +205,35 @@ export function renderMenuMain(){
     ).join('')+'</ul>';
 }
 
+/* ---------- inicio del período ("el mes parte el día ___") ---------- */
+export function renderMenuPeriodo(){
+  const guardado = getDiaInicioPeriodo();
+  const d = state.diaInicioDraft!=='' ? state.diaInicioDraft : String(guardado);
+  const ejemploDia = normalizarDiaInicio(d);
+  // El ejemplo se calcula con el día que se está escribiendo, no con el guardado, pero sin
+  // tocar el ajuste real: rangoDePeriodo lee el guardado, así que acá se arma a mano.
+  const hoyP = periodoActual();
+  let ejemplo = '';
+  if(ejemploDia>1){
+    const mesFin = MONTHS_LONG[parseInt(hoyP.slice(5,7),10)-1];
+    const mesIni = MONTHS_LONG[parseInt(sumarPeriodos(hoyP,-1).slice(5,7),10)-1];
+    ejemplo = 'Con el día '+ejemploDia+', "'+mesFin+'" va del '+ejemploDia+' de '+mesIni+' al '+(ejemploDia-1)+' de '+mesFin+'. Cada período se llama por el mes en que termina.';
+  } else {
+    ejemplo = 'Con el día 1, cada mes va del 1 al último día, como un mes calendario normal.';
+  }
+  document.getElementById('view-root').innerHTML = menuScreenHead('Inicio del mes')+
+    '<div class="card" style="padding:16px;">'+
+      '<label class="draft-label">El mes parte el día</label>'+
+      '<input type="text" inputmode="numeric" maxlength="2" class="draft-input" data-dia-inicio-field value="'+esc(d)+'" placeholder="1">'+
+      '<div class="platform-hint muted">Entre 1 y 28. Úsalo si tu tarjeta factura, por ejemplo, del 20 al 19: Balance, Presupuesto, Inversiones y Evolución pasan a contar por ese período.</div>'+
+      '<div class="file-format-hint" style="margin-top:10px;">'+esc(ejemplo)+'</div>'+
+      '<div class="file-format-hint">No se modifica ninguna transacción guardada: todo se recalcula solo. Si lo dejas en 1, vuelve a verse como siempre.</div>'+
+      '<div style="display:flex;gap:10px;margin-top:16px;">'+
+        '<button class="save-tx-btn" style="flex:1;" data-save-dia-inicio>Guardar</button>'+
+      '</div>'+
+    '</div>';
+}
+
 /* ---------- categories ---------- */
 export function renderMenuCatEditForm(){
   const d = state.catDraft;
@@ -213,6 +244,11 @@ export function renderMenuCatEditForm(){
     '<label class="draft-label" style="margin-top:12px;">Tipo</label>'+
     segmentedHtml('cat-draft-tipo', [{id:'gasto',label:'Gasto'},{id:'ingreso',label:'Ingreso'}], d.tipo, !isNew)+
     (!isNew ? '<div class="platform-hint muted">El tipo no se puede cambiar una vez creada la categoría.</div>' : '')+
+    (d.tipo==='ingreso'
+      ? '<label class="draft-label" style="margin-top:12px;display:flex;align-items:center;gap:8px;">'+
+          '<input type="checkbox" data-cat-draft-imputa'+(d.imputaAlMesDeLlegada?' checked':'')+'> Imputar al período que cierra en el mes de llegada</label>'+
+        '<div class="platform-hint muted">Para el sueldo: si llega a fin de mes y paga lo facturado hasta el 19, se cuenta en ese mes y no en el período siguiente. Solo importa si tu mes no parte el día 1.</div>'
+      : '')+
     '<label class="draft-label" style="margin-top:12px;">Ícono</label>'+
     '<div class="icon-picker emoji-icon-picker">'+CAT_EMOJI_CHOICES.map(em=>'<button type="button" data-cat-draft-icon="'+em+'" class="'+(d.icon===em?'active':'')+'">'+em+'</button>').join('')+'</div>'+
     '<input type="text" class="draft-input" data-cat-draft-field="icon" value="'+esc(d.icon)+'" maxlength="8" placeholder="O escribe/pega cualquier otro emoji 😊" style="margin-top:8px;text-align:center;">'+
@@ -1159,7 +1195,7 @@ export function renderMenuReconciliar(){
   let resumenTarjeta = '';
   if(pagosTarjeta.length){
     const totalPagos = pagosTarjeta.reduce(function(s,m){ return s+Math.abs(m.monto); },0);
-    const ym = R.movimientos[0] ? R.movimientos[0].fecha.slice(0,7) : todayISO().slice(0,7);
+    const ym = R.movimientos[0] ? periodoDe(R.movimientos[0].fecha) : periodoActual();
     const comprasRegistradas = txsOfMonth(ym).filter(function(t){ return t.tipo==='gasto' && PAYMENT_METHODS[t.medio] && PAYMENT_METHODS[t.medio].icon==='card'; }).reduce(function(s,t){ return s+t.monto; },0);
     resumenTarjeta = '<div class="card" style="padding:14px 16px;margin-bottom:14px;">'+
       '<div class="sheet-block-title" style="margin-bottom:6px;">Pago de tarjeta este mes</div>'+
@@ -1413,7 +1449,7 @@ export function createTxFromMovement(m, opts?: {noEsGasto?: boolean}){
     // matchConfidence's fuzzy comparison would somehow miss it a second time.
     origen:'auto-cartola', fuenteLineaId: m.fuenteLineaId
   });
-  ensureMonthExists(m.fecha.slice(0,7));
+  ensureMonthExists(periodoDeTx(m));
 }
 
 /* ---------- modo demo ---------- */
@@ -1688,7 +1724,7 @@ export async function absorbImportedRows(){
     if(!rows || !rows.length) return;
     rows.forEach(function(row){
       TRANSACTIONS.unshift(txFromEmailImport(row));
-      ensureMonthExists(row.fecha.slice(0,7));
+      ensureMonthExists(periodoDeTx(row));
     });
     render();
     // Antes esto marcaba "procesado" apenas se pintaba en pantalla, confiando en el guardado
@@ -1780,7 +1816,7 @@ export function syncSharedExpenses(){
       // isProtectedOrigin() already treats "no origen" as protected, which is exactly right here.
     };
     TRANSACTIONS.push(tx);
-    ensureMonthExists(tx.fecha.slice(0,7));
+    ensureMonthExists(periodoDeTx(tx));
   });
   materializarPartesDeGruposQueYaNoEstan(previas);
 }
@@ -1819,7 +1855,7 @@ function materializarPartesDeGruposQueYaNoEstan(previas){
       nota: (prev.nota ? prev.nota+' — ' : '')+'El grupo ya no está: se conservó tu parte como movimiento propio.'
     });
     TRANSACTIONS.push(tx);
-    ensureMonthExists(tx.fecha.slice(0,7));
+    ensureMonthExists(periodoDeTx(tx));
   });
 }
 
@@ -2091,7 +2127,7 @@ export async function crearGastoCompartido(opts){
     groupId: opts.groupId, origen:'manual'
   };
   TRANSACTIONS.push(txOrigen);
-  ensureMonthExists(txOrigen.fecha.slice(0,7));
+  ensureMonthExists(periodoDeTx(txOrigen));
 
   const { data: gasto, error } = await sb.from('gastos_compartidos').insert({
     grupo_id: opts.groupId, descripcion: opts.descripcion, categoria_origen: opts.categoriaOrigen||null,
@@ -2456,11 +2492,15 @@ export function budgetAlertText(catNombre, umbral, gastado, meta){
 // marks it as already alerted (BUDGET_ALERTS_SENT) so it doesn't repeat. Called after any
 // change that could move a category's spending (saving/editing/reclassifying a
 // transaction) -- see the data-save-tx / data-cat-select / etc. below.
-export function checkBudgetPushAlerts(){
-  // Note: uses TODAY's calendar month, not MONTHS[state.monthIndex] -- that one is just the
-  // month currently being looked at on screen (Balance/Presupuesto might be showing a past
-  // month while a change is being saved), and a budget is always about the current month.
-  const month = todayISO().slice(0,7);
+// Los umbrales que el gasto del PERÍODO EN CURSO ya cruzó y todavía no se avisaron. Es una función
+// pura (no manda nada ni marca nada) para poder comprobar, con un test, que el período sobre el que
+// se calcula es exactamente periodoActual() -- el mismo que ve Balance y Presupuesto.
+export function umbralesPendientesDeAviso(){
+  // Note: uses TODAY's period, not MONTHS[state.monthIndex] -- that one is just the period
+  // currently being looked at on screen (Balance/Presupuesto might be showing a past one while a
+  // change is being saved), and a budget is always about the current period.
+  const month = periodoActual();
+  const out = [];
   Object.keys(BUDGETS).forEach(function(catId){
     const cfg = BUDGETS[catId];
     if(!cfg || !cfg.meta || !cfg.alertas) return;
@@ -2470,14 +2510,20 @@ export function checkBudgetPushAlerts(){
       if(!cfg.alertas[umbral] || pct<umbral) return;
       const key = catId+'|'+month+'|'+umbral;
       if(BUDGET_ALERTS_SENT[key]) return;
-      const cat = catInfo(catId);
-      const aviso = budgetAlertText(cat.nombre, umbral, gastado, cfg.meta);
-      const seIntento = enviarPushHogar(aviso.titulo, aviso.mensaje);
-      // Only marked "already alerted" if sending was actually attempted -- if the Worker
-      // isn't configured yet, this threshold crossing stays available to be alerted on the
-      // day it is, instead of being lost forever.
-      if(seIntento) BUDGET_ALERTS_SENT[key] = true;
+      out.push({catId, month, umbral, gastado, meta: cfg.meta, key});
     });
+  });
+  return out;
+}
+export function checkBudgetPushAlerts(){
+  umbralesPendientesDeAviso().forEach(function(u){
+    const cat = catInfo(u.catId);
+    const aviso = budgetAlertText(cat.nombre, u.umbral, u.gastado, u.meta);
+    const seIntento = enviarPushHogar(aviso.titulo, aviso.mensaje);
+    // Only marked "already alerted" if sending was actually attempted -- if the Worker
+    // isn't configured yet, this threshold crossing stays available to be alerted on the
+    // day it is, instead of being lost forever.
+    if(seIntento) BUDGET_ALERTS_SENT[u.key] = true;
   });
 }
 
@@ -2580,6 +2626,7 @@ export function renderMenuNotificaciones(){
 export function renderMenuView(){
   document.getElementById('header-title').textContent = 'Menú';
   if(state.menuSection==='cuenta') renderMenuCuenta();
+  else if(state.menuSection==='periodo') renderMenuPeriodo();
   else if(state.menuSection==='categorias') renderMenuCategorias();
   else if(state.menuSection==='medios') renderMenuMedios();
   else if(state.menuSection==='reglas') renderMenuReglas();

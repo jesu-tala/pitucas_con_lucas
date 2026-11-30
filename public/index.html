@@ -411,6 +411,7 @@
     display:flex;align-items:center;justify-content:center;gap:14px;padding:6px 0 18px;
   }
   .month-switcher .m-label{font-family:var(--font-editorial);font-style:italic;font-size:19px;font-weight:600;min-width:140px;text-align:center;}
+  .month-switcher .m-range{display:block;font-family:var(--font);font-style:normal;font-size:12px;font-weight:500;color:var(--text-secondary);margin-top:1px;}
   .month-switcher button{
     width:32px;height:32px;border-radius:50%;border:1px solid var(--border);background:var(--surface);
     color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;
@@ -1498,9 +1499,161 @@
   }
   __name(catIconMarkup, "catIconMarkup");
 
+  // src/periodo.ts
+  var DIA_INICIO_MIN = 1;
+  var DIA_INICIO_MAX = 28;
+  var diaInicioPeriodo = 1;
+  function getDiaInicioPeriodo() {
+    return diaInicioPeriodo;
+  }
+  __name(getDiaInicioPeriodo, "getDiaInicioPeriodo");
+  function normalizarDiaInicio(v) {
+    const n = typeof v === "number" ? v : parseInt(String(v == null ? "" : v).replace(/[^\d]/g, ""), 10);
+    return Number.isInteger(n) && n >= DIA_INICIO_MIN && n <= DIA_INICIO_MAX ? n : 1;
+  }
+  __name(normalizarDiaInicio, "normalizarDiaInicio");
+  function setDiaInicioPeriodo(v) {
+    diaInicioPeriodo = normalizarDiaInicio(v);
+    return diaInicioPeriodo;
+  }
+  __name(setDiaInicioPeriodo, "setDiaInicioPeriodo");
+  var categoriasFuente = {};
+  function setCategoriasParaPeriodo(c) {
+    categoriasFuente = c;
+  }
+  __name(setCategoriasParaPeriodo, "setCategoriasParaPeriodo");
+  function imputaAlMes(c) {
+    if (!c) return false;
+    if (typeof c === "string") return !!(categoriasFuente[c] && categoriasFuente[c].imputaAlMesDeLlegada);
+    return !!c.imputaAlMesDeLlegada;
+  }
+  __name(imputaAlMes, "imputaAlMes");
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+  __name(pad2, "pad2");
+  function claveDe(y, m) {
+    return y + "-" + pad2(m);
+  }
+  __name(claveDe, "claveDe");
+  function sumarMeses(y, m, n) {
+    const total = y * 12 + (m - 1) + n;
+    return [Math.floor(total / 12), total % 12 + 1];
+  }
+  __name(sumarMeses, "sumarMeses");
+  function ultimoDiaDelMes(y, m) {
+    return new Date(Date.UTC(y, m, 0)).getUTCDate();
+  }
+  __name(ultimoDiaDelMes, "ultimoDiaDelMes");
+  function parseISO(fecha) {
+    const r = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha || "");
+    if (!r) return null;
+    const y = +r[1], m = +r[2], d = +r[3];
+    return m >= 1 && m <= 12 && d >= 1 && d <= 31 ? [y, m, d] : null;
+  }
+  __name(parseISO, "parseISO");
+  function isoDe(y, m, d) {
+    return y + "-" + pad2(m) + "-" + pad2(d);
+  }
+  __name(isoDe, "isoDe");
+  function fechaLocalISO(d = /* @__PURE__ */ new Date()) {
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+  __name(fechaLocalISO, "fechaLocalISO");
+  function sumarDias(fecha, n) {
+    const p = parseISO(fecha);
+    if (!p) return fecha;
+    const d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
+    return isoDe(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
+  __name(sumarDias, "sumarDias");
+  function diasEntre(desde, hasta) {
+    const a = parseISO(desde), b = parseISO(hasta);
+    if (!a || !b) return 0;
+    return Math.round((Date.UTC(b[0], b[1] - 1, b[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / 864e5);
+  }
+  __name(diasEntre, "diasEntre");
+  function periodoDe(fecha, categoria) {
+    const p = parseISO(fecha);
+    if (!p) return String(fecha || "").slice(0, 7);
+    const [y, m, d] = p;
+    if (diaInicioPeriodo > 1 && d >= diaInicioPeriodo && !imputaAlMes(categoria)) {
+      const [ny, nm] = sumarMeses(y, m, 1);
+      return claveDe(ny, nm);
+    }
+    return claveDe(y, m);
+  }
+  __name(periodoDe, "periodoDe");
+  function periodoDeTx(t) {
+    const cats = t.categorias || [];
+    const imputa = cats.length > 0 && cats.every((c) => imputaAlMes(c.cat));
+    return periodoDe(t.fecha, imputa ? { imputaAlMesDeLlegada: true } : void 0);
+  }
+  __name(periodoDeTx, "periodoDeTx");
+  function periodoActual() {
+    return periodoDe(fechaLocalISO());
+  }
+  __name(periodoActual, "periodoActual");
+  function rangoDePeriodo(clave) {
+    const y = parseInt(clave.slice(0, 4), 10), m = parseInt(clave.slice(5, 7), 10);
+    const dia = diaInicioPeriodo;
+    if (dia <= 1) {
+      return { desde: isoDe(y, m, 1), hasta: isoDe(y, m, ultimoDiaDelMes(y, m)) };
+    }
+    const [py, pm] = sumarMeses(y, m, -1);
+    return { desde: isoDe(py, pm, dia), hasta: isoDe(y, m, dia - 1) };
+  }
+  __name(rangoDePeriodo, "rangoDePeriodo");
+  function sumarPeriodos(clave, n) {
+    const y = parseInt(clave.slice(0, 4), 10), m = parseInt(clave.slice(5, 7), 10);
+    const [ny, nm] = sumarMeses(y, m, n);
+    return claveDe(ny, nm);
+  }
+  __name(sumarPeriodos, "sumarPeriodos");
+  function periodosDelAnio(year) {
+    const out = [];
+    for (let m = 1; m <= 12; m++) out.push(claveDe(Number(year), m));
+    return out;
+  }
+  __name(periodosDelAnio, "periodosDelAnio");
+  function anioDePeriodoDe(fecha, categoria) {
+    return periodoDe(fecha, categoria).slice(0, 4);
+  }
+  __name(anioDePeriodoDe, "anioDePeriodoDe");
+  var MES_CORTO = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  function fechaCorta(fecha) {
+    const p = parseISO(fecha);
+    return p ? p[2] + " " + MES_CORTO[p[1] - 1] : fecha;
+  }
+  __name(fechaCorta, "fechaCorta");
+  function etiquetaRango(clave) {
+    if (diaInicioPeriodo <= 1) return "";
+    const r = rangoDePeriodo(clave);
+    return fechaCorta(r.desde) + " \u2013 " + fechaCorta(r.hasta);
+  }
+  __name(etiquetaRango, "etiquetaRango");
+  function etiquetaRangoAnio(year) {
+    if (diaInicioPeriodo <= 1) return "";
+    const d = rangoDePeriodo(year + "-01").desde, h = rangoDePeriodo(year + "-12").hasta;
+    return fechaCorta(d) + " " + d.slice(0, 4) + " \u2013 " + fechaCorta(h) + " " + h.slice(0, 4);
+  }
+  __name(etiquetaRangoAnio, "etiquetaRangoAnio");
+  function diaDelPeriodo(hoy = fechaLocalISO()) {
+    const periodo = periodoDe(hoy);
+    const r = rangoDePeriodo(periodo);
+    return { dia: diasEntre(r.desde, hoy) + 1, total: diasEntre(r.desde, r.hasta) + 1, periodo };
+  }
+  __name(diaDelPeriodo, "diaDelPeriodo");
+  function proximoReinicio(hoy = fechaLocalISO()) {
+    const r = rangoDePeriodo(periodoDe(hoy));
+    const fecha = sumarDias(r.hasta, 1);
+    return { fecha, quedan: diasEntre(hoy, fecha) };
+  }
+  __name(proximoReinicio, "proximoReinicio");
+
   // src/helpers.ts
   function txsOfMonth(m) {
-    return TRANSACTIONS.filter((t) => t.fecha.slice(0, 7) === m);
+    return TRANSACTIONS.filter((t) => periodoDeTx(t) === m);
   }
   __name(txsOfMonth, "txsOfMonth");
   var FILTRO_APORTE_FIJO = "__aporte_fijo";
@@ -1562,8 +1715,25 @@
     return candidates[0] || null;
   }
   __name(lastSalaryTx, "lastSalaryTx");
+  function sueldoEsperadoPara(periodo) {
+    const imputadas = Object.keys(CATEGORIES).filter((k) => CATEGORIES[k].tipo === "ingreso" && CATEGORIES[k].imputaAlMesDeLlegada);
+    if (!imputadas.length) return null;
+    const hoyP = periodoActual();
+    if (periodo !== hoyP && periodo !== sumarPeriodos(hoyP, -1)) return null;
+    const ya = txsOfMonth(periodo).some((t) => t.tipo === "ingreso" && t.estado !== "no_es_gasto" && t.categorias.some((c) => imputadas.includes(c.cat)));
+    if (ya) return null;
+    const ultimo = TRANSACTIONS.filter((t) => t.tipo === "ingreso" && t.categorias.some((c) => imputadas.includes(c.cat))).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+    if (!ultimo) return null;
+    const dia = parseInt(ultimo.fecha.slice(8, 10), 10);
+    const y = parseInt(periodo.slice(0, 4), 10), m = parseInt(periodo.slice(5, 7), 10);
+    const ultimoDiaMes = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const fecha = y + "-" + String(m).padStart(2, "0") + "-" + String(Math.min(dia, ultimoDiaMes)).padStart(2, "0");
+    if (periodo !== hoyP && fecha < todayISO()) return null;
+    return fecha;
+  }
+  __name(sueldoEsperadoPara, "sueldoEsperadoPara");
   function currentMonthHasSalary() {
-    return txsOfMonth(todayISO().slice(0, 7)).some((t) => t.categorias.some((c) => c.cat === "sueldo"));
+    return txsOfMonth(periodoDe(todayISO(), "sueldo")).some((t) => t.categorias.some((c) => c.cat === "sueldo"));
   }
   __name(currentMonthHasSalary, "currentMonthHasSalary");
   var GOAL_TERM = {
@@ -1849,7 +2019,7 @@
       origen: "manual"
     };
     TRANSACTIONS.push(newTx);
-    ensureMonthExists(newTx.fecha.slice(0, 7));
+    ensureMonthExists(periodoDeTx(newTx));
     p.perdidaTxId = newTx.id;
     return true;
   }
@@ -1860,7 +2030,7 @@
       (t.porCobrar || []).forEach((p) => {
         if (p.tipo === "reembolso" && p.pagado && p.linkedTxId) {
           const incomeTx = getTx(p.linkedTxId);
-          if (incomeTx && monthKeys.includes(incomeTx.fecha.slice(0, 7))) {
+          if (incomeTx && monthKeys.includes(periodoDeTx(incomeTx))) {
             total += p.montoRecibido != null ? p.montoRecibido : 0;
             count++;
           }
@@ -2161,7 +2331,10 @@
   function diasCorteDeFamilia(tipoCartola) {
     const iconEsperado = tipoCartola === "tarjeta_nacional" ? "card" : tipoCartola === "cuenta_corriente" ? "bank" : null;
     if (!iconEsperado) return [];
-    return Object.keys(PAYMENT_METHODS).filter((id) => PAYMENT_METHODS[id] && PAYMENT_METHODS[id].icon === iconEsperado).map((id) => PAYMENT_METHODS[id].diaCorte).filter((d) => typeof d === "number" && d >= 1 && d <= 31);
+    const propios = Object.keys(PAYMENT_METHODS).filter((id) => PAYMENT_METHODS[id] && PAYMENT_METHODS[id].icon === iconEsperado).map((id) => PAYMENT_METHODS[id].diaCorte).filter((d) => typeof d === "number" && d >= 1 && d <= 31);
+    if (propios.length) return propios;
+    const inicio = getDiaInicioPeriodo();
+    return tipoCartola === "tarjeta_nacional" && inicio > 1 ? [inicio - 1] : [];
   }
   __name(diasCorteDeFamilia, "diasCorteDeFamilia");
   function ventanaDeCorte(fechaISO, dia) {
@@ -2461,7 +2634,7 @@
   __name(yearTotals, "yearTotals");
   var PROJECTION_ASSUMPTIONS = { retornoAnual: 6 };
   function projectedContributions(mesesPromedio, aniosProyeccion) {
-    const mesActual = todayISO().slice(0, 7);
+    const mesActual = periodoActual();
     const mesesConDatos = MONTHS.filter((m) => m <= mesActual).slice(-mesesPromedio);
     const promedioMensual = mesesConDatos.length ? mesesConDatos.reduce((s, m) => s + monthTotals(m).inversiones, 0) / mesesConDatos.length : 0;
     const aporteMensualUsado = state.simulatedContribution != null ? state.simulatedContribution : promedioMensual;
@@ -2534,12 +2707,12 @@
   function metaHistorialAt(meta, monthKey2) {
     const start = meta.startMonth || monthKey2;
     if (monthKey2 < start) return null;
-    const contribs = metaContribTxs(meta).filter((t) => t.fecha.slice(0, 7) <= monthKey2).reduce((s, t) => s + metaContribAmount(t, meta.id), 0);
+    const contribs = metaContribTxs(meta).filter((t) => periodoDeTx(t) <= monthKey2).reduce((s, t) => s + metaContribAmount(t, meta.id), 0);
     return (meta.startingAmount || 0) + contribs;
   }
   __name(metaHistorialAt, "metaHistorialAt");
   function metaMonths(meta) {
-    const start = meta.startMonth || todayISO().slice(0, 7);
+    const start = meta.startMonth || periodoActual();
     const end = MONTHS[MONTHS.length - 1] || start;
     const out = [];
     let y = parseInt(start.slice(0, 4), 10), m = parseInt(start.slice(5, 7), 10);
@@ -2595,12 +2768,12 @@
     const fixedGoalIds = new Set(fixedGoals.map((m) => m.id));
     const objetivoAnual = fixedGoals.reduce((s, m) => s + (m.aporteMensualMeta || 0), 0) * 12;
     const aporteAnio = fixedGoals.reduce(
-      (s, m) => s + metaContribTxs(m).filter((t) => t.fecha.slice(0, 4) === year && t.estado !== "no_es_gasto").reduce((s2, t) => s2 + metaContribAmount(t, m.id), 0),
+      (s, m) => s + metaContribTxs(m).filter((t) => periodoDeTx(t).slice(0, 4) === year && t.estado !== "no_es_gasto").reduce((s2, t) => s2 + metaContribAmount(t, m.id), 0),
       0
     );
     let otrosAporteAnio = 0;
     TRANSACTIONS.forEach((t) => {
-      if (t.tipo !== "inversion" || t.estado === "no_es_gasto" || t.fecha.slice(0, 4) !== year) return;
+      if (t.tipo !== "inversion" || t.estado === "no_es_gasto" || periodoDeTx(t).slice(0, 4) !== year) return;
       t.categorias.forEach((c) => {
         if (fixedGoalIds.has(c.cat)) return;
         if (!catDeInversionCuenta(c.cat)) return;
@@ -2611,8 +2784,8 @@
   }
   __name(annualInvestmentGoalProgress, "annualInvestmentGoalProgress");
   function metaTotalRacha() {
-    const year = todayISO().slice(0, 4);
-    const mesActual = todayISO().slice(0, 7);
+    const year = periodoActual().slice(0, 4);
+    const mesActual = periodoActual();
     const months = fullYearMonths(year).filter((m) => m <= mesActual);
     let racha = 0;
     for (let i = months.length - 1; i >= 0; i--) {
@@ -2623,7 +2796,7 @@
   }
   __name(metaTotalRacha, "metaTotalRacha");
   function renderTotalChecksGrid() {
-    const year = todayISO().slice(0, 4);
+    const year = periodoActual().slice(0, 4);
     const months = fullYearMonths(year);
     const racha = metaTotalRacha();
     const cells = months.map((m) => {
@@ -2644,9 +2817,9 @@
   }
   __name(renderGoalEditForm, "renderGoalEditForm");
   function metaChecksMonths(meta) {
-    const year = todayISO().slice(0, 4);
+    const year = periodoActual().slice(0, 4);
     const tracked = metaMonths(meta);
-    const start = tracked.length ? tracked[0] : todayISO().slice(0, 7);
+    const start = tracked.length ? tracked[0] : periodoActual();
     return fullYearMonths(year).filter((m) => m >= start);
   }
   __name(metaChecksMonths, "metaChecksMonths");
@@ -2674,26 +2847,24 @@
   }
   __name(renderGoalCard, "renderGoalCard");
   function fullYearMonths(year) {
-    const out = [];
-    for (let m = 1; m <= 12; m++) {
-      const key = year + "-" + String(m).padStart(2, "0");
+    const out = periodosDelAnio(year);
+    out.forEach((key) => {
       if (!MONTH_LABEL[key]) MONTH_LABEL[key] = monthLabelFor(key);
-      out.push(key);
-    }
+    });
     return out;
   }
   __name(fullYearMonths, "fullYearMonths");
   function renderEvolutionView() {
-    const year = todayISO().slice(0, 4);
+    const year = periodoActual().slice(0, 4);
     const months = fullYearMonths(year);
-    const mesActual = todayISO().slice(0, 7);
+    const mesActual = periodoActual();
     const selMonth = state.evolutionSelectedMonth && months.includes(state.evolutionSelectedMonth) ? state.evolutionSelectedMonth : mesActual;
     const sel = monthTotals(selMonth);
     const legendRow = '<div class="evo-legend-row"><span class="evo-legend-item"><span class="evo-dot" style="background:var(--income-fill)"></span>Ingresos</span><span class="evo-legend-item"><span class="evo-dot" style="background:var(--expense-fill)"></span>Gastos</span><span class="evo-legend-item"><span class="evo-dot" style="background:var(--invest-fill)"></span>Inversiones</span></div>';
     const detailRow = '<div class="evo-detail-row"><div class="evo-detail-item"><span class="evo-detail-label">Ingresos</span><span class="evo-detail-value tabular">' + money(sel.ingresos) + '</span></div><div class="evo-detail-item"><span class="evo-detail-label">Gastos</span><span class="evo-detail-value tabular">' + money(sel.gastos) + '</span></div><div class="evo-detail-item"><span class="evo-detail-label">Inversiones</span><span class="evo-detail-value tabular">' + money(sel.inversiones) + '</span></div><div class="evo-detail-item"><span class="evo-detail-label">Tasa de ahorro</span><span class="evo-detail-value tabular">' + Math.round(sel.tasaAhorro) + '%</span></div><div class="evo-detail-item"><span class="evo-detail-label">Tasa de gastos</span><span class="evo-detail-value tabular">' + Math.round(sel.tasaGastos) + "%</span></div></div>";
     const yr = yearTotals(selMonth.slice(0, 4));
     const yearRow = '<div class="evo-detail-row"><div class="evo-detail-item"><span class="evo-detail-label">Ingresos</span><span class="evo-detail-value tabular">' + money(yr.ingresos) + '</span></div><div class="evo-detail-item"><span class="evo-detail-label">Gastos</span><span class="evo-detail-value tabular">' + money(yr.gastos) + '</span></div><div class="evo-detail-item"><span class="evo-detail-label">Inversiones</span><span class="evo-detail-value tabular">' + money(yr.inversiones) + '</span></div><div class="evo-detail-item"><span class="evo-detail-label">Tasa de ahorro</span><span class="evo-detail-value tabular">' + Math.round(yr.tasaAhorro) + '%</span></div><div class="evo-detail-item"><span class="evo-detail-label">Tasa de gastos</span><span class="evo-detail-value tabular">' + Math.round(yr.tasaGastos) + "%</span></div></div>";
-    const html = '<div class="section-title" style="margin-top:4px;">Ingresos, gastos e inversiones por mes</div><div class="card evo-card">' + legendRow + buildEvolutionBars(months, selMonth) + '<div class="evo-caption muted">Toca un mes para ver el detalle</div><div class="evo-detail-month">' + MONTH_LABEL[selMonth] + "</div>" + detailRow + '</div><div class="section-title">Total del a\xF1o ' + yr.year + '</div><div class="card evo-card"><div class="evo-detail-month">Enero \u2013 Diciembre ' + yr.year + "</div>" + yearRow + // Composition (donut by category, Fijo/Variable/Inversión) lives in Balance, not here --
+    const html = '<div class="section-title" style="margin-top:4px;">Ingresos, gastos e inversiones por mes</div><div class="card evo-card">' + legendRow + buildEvolutionBars(months, selMonth) + '<div class="evo-caption muted">Toca un mes para ver el detalle</div><div class="evo-detail-month">' + MONTH_LABEL[selMonth] + (etiquetaRango(selMonth) ? " \xB7 " + etiquetaRango(selMonth) : "") + "</div>" + detailRow + '</div><div class="section-title">Total del a\xF1o ' + yr.year + '</div><div class="card evo-card"><div class="evo-detail-month">' + (etiquetaRangoAnio(yr.year) || "Enero \u2013 Diciembre " + yr.year) + "</div>" + yearRow + // Composition (donut by category, Fijo/Variable/Inversión) lives in Balance, not here --
     // this is just a text link out, never a duplicated chart (Evolución stays "how things
     // change over time", Balance stays "composition").
     '<button class="budget-ver-mas" data-goto-balance-anual>Ver desglose del a\xF1o \u2192</button></div><div class="evo-caption muted" style="padding:0 4px;">\xBFBuscas tus metas de inversi\xF3n y tus plataformas? Ahora viven juntas en <b>Inversiones</b>.</div><div style="height:12px;"></div>';
@@ -2788,7 +2959,7 @@
   }
   __name(monthlyInvestmentGoalCLP, "monthlyInvestmentGoalCLP");
   function referenceMonthlyIncome() {
-    const monthIncome = monthTotals(todayISO().slice(0, 7)).ingresos;
+    const monthIncome = monthTotals(periodoActual()).ingresos;
     if (monthIncome > 0) return monthIncome;
     const last = lastSalaryTx();
     return last ? last.monto : 0;
@@ -2851,11 +3022,12 @@
   __name(renderGoalSummaryCard, "renderGoalSummaryCard");
   function monthSwitcherHtml() {
     const month = MONTHS[state.monthIndex];
-    return '<div class="month-switcher"><button data-month-nav="-1" ' + (state.monthIndex <= 0 ? "disabled" : "") + ' aria-label="Mes anterior">' + ICONS.chevL + '</button><span class="m-label">' + MONTH_LABEL[month] + '</span><button data-month-nav="1" ' + (state.monthIndex >= MONTHS.length - 1 ? "disabled" : "") + ' aria-label="Mes siguiente">' + ICONS.chevR + "</button></div>";
+    return '<div class="month-switcher"><button data-month-nav="-1" ' + (state.monthIndex <= 0 ? "disabled" : "") + ' aria-label="Mes anterior">' + ICONS.chevL + '</button><span class="m-label">' + MONTH_LABEL[month] + (etiquetaRango(month) ? '<span class="m-range">' + etiquetaRango(month) + "</span>" : "") + '</span><button data-month-nav="1" ' + (state.monthIndex >= MONTHS.length - 1 ? "disabled" : "") + ' aria-label="Mes siguiente">' + ICONS.chevR + "</button></div>";
   }
   __name(monthSwitcherHtml, "monthSwitcherHtml");
   function yearSwitcherHtml(year) {
-    return '<div class="month-switcher"><span class="m-label">A\xF1o ' + year + "</span></div>";
+    const rango = etiquetaRangoAnio(year);
+    return '<div class="month-switcher"><span class="m-label">A\xF1o ' + year + (rango ? '<span class="m-range">' + rango + "</span>" : "") + "</span></div>";
   }
   __name(yearSwitcherHtml, "yearSwitcherHtml");
 
@@ -2873,6 +3045,10 @@
     return html;
   }
   __name(renderOtrasEntradasCards, "renderOtrasEntradasCards");
+  function promTresLabel() {
+    return getDiaInicioPeriodo() > 1 ? "Prom. 3 per\xEDodos" : "Prom. 3 meses";
+  }
+  __name(promTresLabel, "promTresLabel");
   function catMonthExpense(catId, monthKey2) {
     return txsOfMonth(monthKey2).filter((t) => t.tipo === "gasto" && t.estado !== "no_es_gasto").reduce((sum, t) => sum + t.categorias.filter((c) => c.cat === catId).reduce((s, c) => s + catNetAmount(t, c), 0), 0);
   }
@@ -2935,7 +3111,7 @@
       const gastadoSinMeta = catMonthExpense(catId, month);
       const promedioSinMeta = catPromedio3Meses(catId, month);
       const hayAlgoQueMostrar = gastadoSinMeta > 0 || promedioSinMeta !== null && promedioSinMeta > 0;
-      const cifrasSinMeta = !hayAlgoQueMostrar ? "" : '<div class="budget-cat-figs budget-cat-figs-sinmeta"><span class="tabular gastado-sinmeta">' + money(gastadoSinMeta) + '</span><span class="of-text"> este mes</span></div><div class="budget-context muted">Prom. 3 meses: ' + (promedioSinMeta === null ? "sin datos" : money(Math.round(promedioSinMeta))) + "</div>";
+      const cifrasSinMeta = !hayAlgoQueMostrar ? "" : '<div class="budget-cat-figs budget-cat-figs-sinmeta"><span class="tabular gastado-sinmeta">' + money(gastadoSinMeta) + '</span><span class="of-text"> este mes</span></div><div class="budget-context muted">' + promTresLabel() + ": " + (promedioSinMeta === null ? "sin datos" : money(Math.round(promedioSinMeta))) + "</div>";
       return '<div class="card budget-cat-card empty"><span class="budget-cat-icon" style="' + categoryColorVars(cat) + '">' + catIconMarkup(cat.icon) + '</span><span class="budget-cat-name">' + esc(cat.nombre) + '</span><button class="budget-add-link" data-edit-budget="' + catId + '">+ Agregar presupuesto</button>' + cifrasSinMeta + "</div>";
     }
     const gastado = catMonthExpense(catId, month);
@@ -2943,7 +3119,7 @@
     const pct = meta > 0 ? gastado / meta * 100 : 0;
     const promedio3 = catPromedio3Meses(catId, month);
     const mesAnterior = catGastoMesAnterior(catId, month);
-    const contexto = "Prom. 3 meses: " + (promedio3 === null ? "sin datos" : money(Math.round(promedio3))) + " \xB7 Mes anterior: " + (mesAnterior === null ? "sin datos" : money(mesAnterior));
+    const contexto = promTresLabel() + ": " + (promedio3 === null ? "sin datos" : money(Math.round(promedio3))) + " \xB7 " + (getDiaInicioPeriodo() > 1 ? "Per\xEDodo anterior" : "Mes anterior") + ": " + (mesAnterior === null ? "sin datos" : money(mesAnterior));
     return '<div class="card budget-cat-card"><div class="budget-cat-head"><span class="budget-cat-icon" style="' + categoryColorVars(cat) + '">' + catIconMarkup(cat.icon) + '</span><span class="budget-cat-name">' + esc(cat.nombre) + '</span><button class="budget-edit-btn" data-edit-budget="' + catId + '" aria-label="Editar presupuesto de ' + esc(cat.nombre) + '">' + ICONS.edit + '</button></div><div class="budget-cat-figs"><span class="tabular gastado">' + money(gastado) + '</span><span class="of-text"> de ' + money(meta) + '</span><span class="budget-pct tabular">' + Math.round(pct) + "%</span></div>" + renderBudgetBar(pct) + budgetAlertBadge(pct, cfg.alertas) + '<div class="budget-context muted">' + contexto + '</div><button class="budget-ver-mas" data-budget-see-more="' + catId + '">Ver transacciones \u2192</button></div>';
   }
   __name(renderBudgetCatCard, "renderBudgetCatCard");
@@ -2968,6 +3144,12 @@
     return '<div class="budget-cats-calce warn">Categor\xEDas: ' + money(sumaCats) + " asignados \xB7 " + money(Math.abs(diff)) + " m\xE1s que tu presupuesto total.</div>";
   }
   __name(renderBudgetCatsCalce, "renderBudgetCatsCalce");
+  function reinicioPresupuestoHtml(month) {
+    if (getDiaInicioPeriodo() <= 1 || month !== periodoActual()) return "";
+    const r = proximoReinicio();
+    return '<div class="budget-total-note muted" data-presupuesto-reinicio>Se reinicia el ' + fechaCorta(r.fecha) + " \xB7 quedan " + r.quedan + " d\xEDa" + (r.quedan === 1 ? "" : "s") + "</div>";
+  }
+  __name(reinicioPresupuestoHtml, "reinicioPresupuestoHtml");
   function renderBudgetTotalCard(month) {
     const monthTx = txsOfMonth(month);
     const gastoTotal = monthTx.filter((t) => t.tipo === "gasto" && t.estado !== "no_es_gasto").reduce((s, t) => s + netExpenseTx(t), 0);
@@ -2977,7 +3159,7 @@
     if (state.editingBudgetTotal) {
       return '<div class="card budget-total-card editing"><div class="budget-total-label">Presupuesto total del mes</div><input type="text" inputmode="decimal" class="draft-input tabular" data-budget-total-input value="' + state.budgetTotalDraft + '" placeholder="0" style="margin-top:8px;"><div style="display:flex;gap:10px;margin-top:12px;"><button class="save-tx-btn" style="background:var(--surface-sunken);color:var(--text);flex:1;" data-cancel-budget-total>Cancelar</button><button class="save-tx-btn" style="flex:1;" data-save-budget-total>Guardar</button></div></div>';
     }
-    return '<div class="card budget-total-card"><div class="budget-total-head"><span class="budget-total-label">Presupuesto total del mes</span><button class="budget-edit-btn" data-edit-budget-total aria-label="Editar presupuesto total">' + ICONS.edit + '</button></div><div class="budget-total-note muted">Son tus gastos del mes \u2014 no incluye lo que aportas a inversi\xF3n (eso se ve aparte en Balance).</div><div class="budget-total-figs"><span class="tabular gastado">' + money(gastoTotal) + '</span><span class="of-text"> de ' + money(meta) + "</span></div>" + renderBudgetBar(pct) + '<div class="budget-total-remaining muted">' + (restante >= 0 ? "Te quedan " + money(restante) + " \xB7 llevas el " + Math.round(pct) + "% de tu presupuesto" : "Te pasaste por " + money(Math.abs(restante)) + " \xB7 ya usaste el " + Math.round(pct) + "% de tu presupuesto") + "</div>" + renderBudgetCatsCalce(meta) + "</div>";
+    return '<div class="card budget-total-card"><div class="budget-total-head"><span class="budget-total-label">Presupuesto total del mes</span><button class="budget-edit-btn" data-edit-budget-total aria-label="Editar presupuesto total">' + ICONS.edit + '</button></div><div class="budget-total-note muted">Son tus gastos del mes \u2014 no incluye lo que aportas a inversi\xF3n (eso se ve aparte en Balance).</div>' + reinicioPresupuestoHtml(month) + '<div class="budget-total-figs"><span class="tabular gastado">' + money(gastoTotal) + '</span><span class="of-text"> de ' + money(meta) + "</span></div>" + renderBudgetBar(pct) + '<div class="budget-total-remaining muted">' + (restante >= 0 ? "Te quedan " + money(restante) + " \xB7 llevas el " + Math.round(pct) + "% de tu presupuesto" : "Te pasaste por " + money(Math.abs(restante)) + " \xB7 ya usaste el " + Math.round(pct) + "% de tu presupuesto") + "</div>" + renderBudgetCatsCalce(meta) + "</div>";
   }
   __name(renderBudgetTotalCard, "renderBudgetTotalCard");
   function renderMetasGastoCard() {
@@ -3007,6 +3189,17 @@
     return segmentedHtml("balance-periodo", [{ id: "mes", label: "Mes" }, { id: "a\xF1o", label: "A\xF1o" }], state.balancePeriodo);
   }
   __name(balancePeriodoSelectorHtml, "balancePeriodoSelectorHtml");
+  function diaDelPeriodoHtml(month) {
+    if (getDiaInicioPeriodo() <= 1 || month !== periodoActual()) return "";
+    const d = diaDelPeriodo();
+    return '<div class="muted tabular" style="text-align:center;font-size:12.5px;margin:-4px 0 10px;">D\xEDa ' + d.dia + " de " + d.total + " del per\xEDodo</div>";
+  }
+  __name(diaDelPeriodoHtml, "diaDelPeriodoHtml");
+  function sueldoEsperadoLineHtml(month) {
+    const f = sueldoEsperadoPara(month);
+    return f ? '<div class="muted" data-sueldo-esperado style="font-size:12.5px;padding:0 4px 10px;">Sueldo esperado: ' + fechaCorta(f) + "</div>" : "";
+  }
+  __name(sueldoEsperadoLineHtml, "sueldoEsperadoLineHtml");
   function renderBalanceView() {
     if (state.balancePeriodo === "a\xF1o") {
       renderBalanceViewAnio();
@@ -3015,15 +3208,15 @@
     const month = MONTHS[state.monthIndex];
     const monthTx = txsOfMonth(month);
     const mt = monthTotals(month);
-    const html = balancePeriodoSelectorHtml() + monthSwitcherHtml() + '<div class="stat-grid">' + renderEntradasTile(mt, month) + '<div class="card stat-tile stat-gastos"><div class="stat-label">Gastos</div><div class="stat-value tabular">' + money(mt.gastos) + '</div></div><div class="card stat-tile stat-inversiones"><div class="stat-label">Inversiones</div><div class="stat-value tabular">' + money(mt.inversiones) + '</div></div><div class="card stat-tile stat-balance"><div class="stat-label">Balance</div><div class="stat-value tabular" style="color:' + (mt.balance >= 0 ? "var(--income-ink)" : "var(--expense-ink)") + '">' + money(mt.balance) + "</div></div></div>" + renderReembolsoCard(monthlyReimbursementTotal(month), "Reembolsado este mes") + renderOtrasEntradasCards(mt) + renderGoalSummaryCard(monthTx, mt.ingresos, investmentGoalPct()) + renderDonutBlock("Ingresos por categor\xEDa", "De d\xF3nde lleg\xF3 la plata este mes", "ingreso", monthTx, month) + renderDonutBlock("Gastos por categor\xEDa", "A d\xF3nde se te fue la plata este mes", "gasto", monthTx, month) + renderDonutBlock("Inversiones por categor\xEDa", "Tus aportes por plataforma este mes", "inversion", monthTx, month);
+    const html = balancePeriodoSelectorHtml() + monthSwitcherHtml() + diaDelPeriodoHtml(month) + '<div class="stat-grid">' + renderEntradasTile(mt, month) + '<div class="card stat-tile stat-gastos"><div class="stat-label">Gastos</div><div class="stat-value tabular">' + money(mt.gastos) + '</div></div><div class="card stat-tile stat-inversiones"><div class="stat-label">Inversiones</div><div class="stat-value tabular">' + money(mt.inversiones) + '</div></div><div class="card stat-tile stat-balance"><div class="stat-label">Balance</div><div class="stat-value tabular" style="color:' + (mt.balance >= 0 ? "var(--income-ink)" : "var(--expense-ink)") + '">' + money(mt.balance) + "</div></div></div>" + sueldoEsperadoLineHtml(month) + renderReembolsoCard(monthlyReimbursementTotal(month), "Reembolsado este mes") + renderOtrasEntradasCards(mt) + renderGoalSummaryCard(monthTx, mt.ingresos, investmentGoalPct()) + renderDonutBlock("Ingresos por categor\xEDa", "De d\xF3nde lleg\xF3 la plata este mes", "ingreso", monthTx, month) + renderDonutBlock("Gastos por categor\xEDa", "A d\xF3nde se te fue la plata este mes", "gasto", monthTx, month) + renderDonutBlock("Inversiones por categor\xEDa", "Tus aportes por plataforma este mes", "inversion", monthTx, month);
     document.getElementById("resumen-content").innerHTML = html;
   }
   __name(renderBalanceView, "renderBalanceView");
   function renderBalanceViewAnio() {
-    const year = todayISO().slice(0, 4);
+    const year = periodoActual().slice(0, 4);
     const yr = yearTotals(year);
     const yearTx = fullYearMonths(year).flatMap((m) => txsOfMonth(m));
-    const mesesTranscurridos = fullYearMonths(year).filter((m) => m <= todayISO().slice(0, 7));
+    const mesesTranscurridos = fullYearMonths(year).filter((m) => m <= periodoActual());
     const objetivoInversionAcumulado = monthlyInvestmentGoalCLP() * mesesTranscurridos.length;
     const metaInvPctAnio = yr.ingresos > 0 ? objetivoInversionAcumulado / yr.ingresos * 100 : 0;
     const html = balancePeriodoSelectorHtml() + yearSwitcherHtml(year) + '<div class="stat-grid">' + renderEntradasTile(yr, String(yr.year)) + '<div class="card stat-tile stat-gastos"><div class="stat-label">Gastos</div><div class="stat-value tabular">' + money(yr.gastos) + '</div></div><div class="card stat-tile stat-inversiones"><div class="stat-label">Inversiones</div><div class="stat-value tabular">' + money(yr.inversiones) + '</div></div><div class="card stat-tile stat-balance"><div class="stat-label">Balance</div><div class="stat-value tabular" style="color:' + (yr.balance >= 0 ? "var(--income-ink)" : "var(--expense-ink)") + '">' + money(yr.balance) + "</div></div></div>" + renderReembolsoCard(reimbursementTotalForMonths(fullYearMonths(year)), "Reembolsado este a\xF1o") + renderOtrasEntradasCards(yr) + renderGoalSummaryCard(yearTx, yr.ingresos, metaInvPctAnio) + renderDonutBlock("Ingresos por categor\xEDa", "De d\xF3nde lleg\xF3 la plata este a\xF1o", "ingreso", yearTx, year) + renderDonutBlock("Gastos por categor\xEDa", "A d\xF3nde se te fue la plata este a\xF1o", "gasto", yearTx, year) + renderDonutBlock("Inversiones por categor\xEDa", "Tus aportes por plataforma este a\xF1o", "inversion", yearTx, year);
@@ -3110,7 +3303,7 @@
     if (!platformId || !deltaMonto) return;
     const plat = PLATFORM_DATA[platformId];
     if (!plat || plat.sinValuacion) return;
-    const mesActual = todayISO().slice(0, 7);
+    const mesActual = periodoActual();
     ensureMonthExists(mesActual);
     const base = plat.valorHistorial[mesActual] != null ? plat.valorHistorial[mesActual] : platformCurrentValue(platformId);
     plat.valorHistorial[mesActual] = base + deltaMonto;
@@ -3123,10 +3316,7 @@
   }
   __name(platformDiasDesdeActualizacion, "platformDiasDesdeActualizacion");
   function inversionesMonthsCalendarYear() {
-    const year = todayISO().slice(0, 4);
-    const out = [];
-    for (let m = 1; m <= 12; m++) out.push(year + "-" + String(m).padStart(2, "0"));
-    return out;
+    return periodosDelAnio(periodoActual().slice(0, 4));
   }
   __name(inversionesMonthsCalendarYear, "inversionesMonthsCalendarYear");
   function mesTieneValorParaTodas(monthKey2) {
@@ -3139,7 +3329,7 @@
     let total = 0;
     TRANSACTIONS.forEach((t) => {
       if (t.tipo !== "inversion" || t.estado === "no_es_gasto") return;
-      if (t.fecha.slice(0, 7) <= monthKey2) total += aggregatedTxAmount(t);
+      if (periodoDeTx(t) <= monthKey2) total += aggregatedTxAmount(t);
     });
     return total;
   }
@@ -3149,7 +3339,7 @@
     let total = 0;
     TRANSACTIONS.forEach((t) => {
       if (t.tipo !== "inversion") return;
-      if (t.fecha.slice(0, 7) > monthKey2) return;
+      if (periodoDeTx(t) > monthKey2) return;
       t.categorias.forEach((c) => {
         if (c.cat === generalId) total += c.monto;
       });
@@ -3346,7 +3536,7 @@
   function renderPlanificadorSection() {
     const P = PLANNER;
     const defaultBase = computeDefaultPlanBase();
-    const mesActualLabel = MONTH_LABEL[todayISO().slice(0, 7)] || "";
+    const mesActualLabel = MONTH_LABEL[periodoActual()] || "";
     return '<div class="section-title">Planificador de sueldo</div><div class="card plan-base-card"><div class="plan-base-input-row"><div class="plan-base-field"><label class="draft-label">Total mensual a repartir</label><div class="plan-base-input"><span>$</span><input type="text" inputmode="numeric" data-plan-base-input value="' + moneyPlain(P.base) + '"></div></div><div style="flex-shrink:0;"><span class="plan-total-pill" data-plan-total-pill><span class="dot"></span><span data-plan-total-txt></span></span><div class="plan-unassigned" data-plan-unassigned></div></div></div><div class="plan-base-hint muted">Sugerido: ingresos \u2212 gastos de ' + mesActualLabel + " = " + money(defaultBase) + '. Ed\xEDtalo si tu excedente real es otro.</div></div><div class="plan-bar" data-plan-bar></div><div class="plan-legend" data-plan-legend></div><div class="plan-cols">' + planGroupBlock("corto") + planGroupBlock("medio") + planGroupBlock("largo") + "</div>";
   }
   __name(renderPlanificadorSection, "renderPlanificadorSection");
@@ -3425,7 +3615,7 @@
     const invMonths = inversionesMonthsCalendarYear();
     const aportadoSerie = invMonths.map(aportadoAcumuladoHastaMesONull);
     const valorSerie = invMonths.map(valorTotalEnMesONull);
-    const anio = todayISO().slice(0, 4);
+    const anio = periodoActual().slice(0, 4);
     const { objetivoAnual, aporteAnio, otrosAporteAnio } = annualInvestmentGoalProgress(anio);
     const anualPct = objetivoAnual > 0 ? aporteAnio / objetivoAnual * 100 : 0;
     const otrosAporteLine = otrosAporteAnio > 0 ? '<div class="platform-total-sub" style="margin-top:2px;">+ ' + money(otrosAporteAnio) + " en aportes sin objetivo fijo este a\xF1o</div>" : "";
@@ -3717,6 +3907,7 @@
     const nReglas = groupedRules().length;
     const items = [
       { section: "cuenta", icon: "lockSmall", label: "Mi cuenta", sub: currentUser ? currentUser.email : "Sesi\xF3n" },
+      { section: "periodo", icon: "calendar", label: "Inicio del mes", sub: getDiaInicioPeriodo() > 1 ? "El mes parte el d\xEDa " + getDiaInicioPeriodo() : "El mes parte el d\xEDa 1 (calendario)" },
       { section: "categorias", icon: "tags", label: "Categor\xEDas", sub: Object.keys(CATEGORIES).length + " categor\xEDas" },
       { section: "medios", icon: "card", label: "Medios de pago", sub: Object.keys(PAYMENT_METHODS).length + " medios de pago" },
       { section: "reglas", icon: "lockSmall", label: "Reglas de clasificaci\xF3n", sub: nReglas + " regla" + (nReglas === 1 ? "" : "s") + " autom\xE1tica" + (nReglas === 1 ? "" : "s") },
@@ -3735,10 +3926,26 @@
     ).join("") + "</ul>";
   }
   __name(renderMenuMain, "renderMenuMain");
+  function renderMenuPeriodo() {
+    const guardado = getDiaInicioPeriodo();
+    const d = state.diaInicioDraft !== "" ? state.diaInicioDraft : String(guardado);
+    const ejemploDia = normalizarDiaInicio(d);
+    const hoyP = periodoActual();
+    let ejemplo = "";
+    if (ejemploDia > 1) {
+      const mesFin = MONTHS_LONG[parseInt(hoyP.slice(5, 7), 10) - 1];
+      const mesIni = MONTHS_LONG[parseInt(sumarPeriodos(hoyP, -1).slice(5, 7), 10) - 1];
+      ejemplo = "Con el d\xEDa " + ejemploDia + ', "' + mesFin + '" va del ' + ejemploDia + " de " + mesIni + " al " + (ejemploDia - 1) + " de " + mesFin + ". Cada per\xEDodo se llama por el mes en que termina.";
+    } else {
+      ejemplo = "Con el d\xEDa 1, cada mes va del 1 al \xFAltimo d\xEDa, como un mes calendario normal.";
+    }
+    document.getElementById("view-root").innerHTML = menuScreenHead("Inicio del mes") + '<div class="card" style="padding:16px;"><label class="draft-label">El mes parte el d\xEDa</label><input type="text" inputmode="numeric" maxlength="2" class="draft-input" data-dia-inicio-field value="' + esc(d) + '" placeholder="1"><div class="platform-hint muted">Entre 1 y 28. \xDAsalo si tu tarjeta factura, por ejemplo, del 20 al 19: Balance, Presupuesto, Inversiones y Evoluci\xF3n pasan a contar por ese per\xEDodo.</div><div class="file-format-hint" style="margin-top:10px;">' + esc(ejemplo) + '</div><div class="file-format-hint">No se modifica ninguna transacci\xF3n guardada: todo se recalcula solo. Si lo dejas en 1, vuelve a verse como siempre.</div><div style="display:flex;gap:10px;margin-top:16px;"><button class="save-tx-btn" style="flex:1;" data-save-dia-inicio>Guardar</button></div></div>';
+  }
+  __name(renderMenuPeriodo, "renderMenuPeriodo");
   function renderMenuCatEditForm() {
     const d = state.catDraft;
     const isNew = state.editingCategoryId === "nueva";
-    return '<div class="card" style="padding:16px;"><label class="draft-label">Nombre</label><input type="text" class="draft-input" data-cat-draft-field="nombre" value="' + esc(d.nombre) + '" placeholder="Ej: Mascotas"><label class="draft-label" style="margin-top:12px;">Tipo</label>' + segmentedHtml("cat-draft-tipo", [{ id: "gasto", label: "Gasto" }, { id: "ingreso", label: "Ingreso" }], d.tipo, !isNew) + (!isNew ? '<div class="platform-hint muted">El tipo no se puede cambiar una vez creada la categor\xEDa.</div>' : "") + '<label class="draft-label" style="margin-top:12px;">\xCDcono</label><div class="icon-picker emoji-icon-picker">' + CAT_EMOJI_CHOICES.map((em) => '<button type="button" data-cat-draft-icon="' + em + '" class="' + (d.icon === em ? "active" : "") + '">' + em + "</button>").join("") + '</div><input type="text" class="draft-input" data-cat-draft-field="icon" value="' + esc(d.icon) + '" maxlength="8" placeholder="O escribe/pega cualquier otro emoji \u{1F60A}" style="margin-top:8px;text-align:center;"><label class="draft-label" style="margin-top:12px;">Color</label><div class="hue-picker-row"><span class="hue-swatch" style="background:' + categoryFillCss(d.colorHue) + ";color:" + categoryFillCss(d.colorHue) + ";border-color:" + categoryFillCss(d.colorHue) + '"></span><input type="range" min="0" max="359" value="' + d.colorHue + '" data-cat-draft-hue class="hue-slider"></div>' + (function() {
+    return '<div class="card" style="padding:16px;"><label class="draft-label">Nombre</label><input type="text" class="draft-input" data-cat-draft-field="nombre" value="' + esc(d.nombre) + '" placeholder="Ej: Mascotas"><label class="draft-label" style="margin-top:12px;">Tipo</label>' + segmentedHtml("cat-draft-tipo", [{ id: "gasto", label: "Gasto" }, { id: "ingreso", label: "Ingreso" }], d.tipo, !isNew) + (!isNew ? '<div class="platform-hint muted">El tipo no se puede cambiar una vez creada la categor\xEDa.</div>' : "") + (d.tipo === "ingreso" ? '<label class="draft-label" style="margin-top:12px;display:flex;align-items:center;gap:8px;"><input type="checkbox" data-cat-draft-imputa' + (d.imputaAlMesDeLlegada ? " checked" : "") + '> Imputar al per\xEDodo que cierra en el mes de llegada</label><div class="platform-hint muted">Para el sueldo: si llega a fin de mes y paga lo facturado hasta el 19, se cuenta en ese mes y no en el per\xEDodo siguiente. Solo importa si tu mes no parte el d\xEDa 1.</div>' : "") + '<label class="draft-label" style="margin-top:12px;">\xCDcono</label><div class="icon-picker emoji-icon-picker">' + CAT_EMOJI_CHOICES.map((em) => '<button type="button" data-cat-draft-icon="' + em + '" class="' + (d.icon === em ? "active" : "") + '">' + em + "</button>").join("") + '</div><input type="text" class="draft-input" data-cat-draft-field="icon" value="' + esc(d.icon) + '" maxlength="8" placeholder="O escribe/pega cualquier otro emoji \u{1F60A}" style="margin-top:8px;text-align:center;"><label class="draft-label" style="margin-top:12px;">Color</label><div class="hue-picker-row"><span class="hue-swatch" style="background:' + categoryFillCss(d.colorHue) + ";color:" + categoryFillCss(d.colorHue) + ";border-color:" + categoryFillCss(d.colorHue) + '"></span><input type="range" min="0" max="359" value="' + d.colorHue + '" data-cat-draft-hue class="hue-slider"></div>' + (function() {
       const excludeId = isNew ? null : state.editingCategoryId;
       const colision = categoriesCollidingWithHue(CATEGORIES, d.tipo, d.colorHue, excludeId);
       return colision.length ? '<div class="file-format-hint" style="color:var(--expense-ink);">Ese color queda muy parecido al de "' + colision.join('", "') + '" -- en los gr\xE1ficos de torta se pueden ver como un solo bloque. Prueba otro tono.</div>' : "";
@@ -4381,7 +4588,7 @@
       const totalPagos = pagosTarjeta.reduce(function(s, m) {
         return s + Math.abs(m.monto);
       }, 0);
-      const ym = R.movimientos[0] ? R.movimientos[0].fecha.slice(0, 7) : todayISO().slice(0, 7);
+      const ym = R.movimientos[0] ? periodoDe(R.movimientos[0].fecha) : periodoActual();
       const comprasRegistradas = txsOfMonth(ym).filter(function(t) {
         return t.tipo === "gasto" && PAYMENT_METHODS[t.medio] && PAYMENT_METHODS[t.medio].icon === "card";
       }).reduce(function(s, t) {
@@ -4518,7 +4725,7 @@
       origen: "auto-cartola",
       fuenteLineaId: m.fuenteLineaId
     });
-    ensureMonthExists(m.fecha.slice(0, 7));
+    ensureMonthExists(periodoDeTx(m));
   }
   __name(createTxFromMovement, "createTxFromMovement");
   function renderMenuDemo() {
@@ -4710,7 +4917,7 @@
       if (!rows || !rows.length) return;
       rows.forEach(function(row) {
         TRANSACTIONS.unshift(txFromEmailImport(row));
-        ensureMonthExists(row.fecha.slice(0, 7));
+        ensureMonthExists(periodoDeTx(row));
       });
       render();
       clearTimeout(saveTimer);
@@ -4781,7 +4988,7 @@
         // isProtectedOrigin() already treats "no origen" as protected, which is exactly right here.
       };
       TRANSACTIONS.push(tx);
-      ensureMonthExists(tx.fecha.slice(0, 7));
+      ensureMonthExists(periodoDeTx(tx));
     });
     materializarPartesDeGruposQueYaNoEstan(previas);
   }
@@ -4803,7 +5010,7 @@
         nota: (prev.nota ? prev.nota + " \u2014 " : "") + "El grupo ya no est\xE1: se conserv\xF3 tu parte como movimiento propio."
       });
       TRANSACTIONS.push(tx);
-      ensureMonthExists(tx.fecha.slice(0, 7));
+      ensureMonthExists(periodoDeTx(tx));
     });
   }
   __name(materializarPartesDeGruposQueYaNoEstan, "materializarPartesDeGruposQueYaNoEstan");
@@ -5055,7 +5262,7 @@
       origen: "manual"
     };
     TRANSACTIONS.push(txOrigen);
-    ensureMonthExists(txOrigen.fecha.slice(0, 7));
+    ensureMonthExists(periodoDeTx(txOrigen));
     const { data: gasto, error } = await sb.from("gastos_compartidos").insert({
       grupo_id: opts.groupId,
       descripcion: opts.descripcion,
@@ -5449,8 +5656,9 @@
     };
   }
   __name(budgetAlertText, "budgetAlertText");
-  function checkBudgetPushAlerts() {
-    const month = todayISO().slice(0, 7);
+  function umbralesPendientesDeAviso() {
+    const month = periodoActual();
+    const out = [];
     Object.keys(BUDGETS).forEach(function(catId) {
       const cfg = BUDGETS[catId];
       if (!cfg || !cfg.meta || !cfg.alertas) return;
@@ -5460,11 +5668,18 @@
         if (!cfg.alertas[umbral] || pct < umbral) return;
         const key = catId + "|" + month + "|" + umbral;
         if (BUDGET_ALERTS_SENT[key]) return;
-        const cat = catInfo(catId);
-        const aviso = budgetAlertText(cat.nombre, umbral, gastado, cfg.meta);
-        const seIntento = enviarPushHogar(aviso.titulo, aviso.mensaje);
-        if (seIntento) BUDGET_ALERTS_SENT[key] = true;
+        out.push({ catId, month, umbral, gastado, meta: cfg.meta, key });
       });
+    });
+    return out;
+  }
+  __name(umbralesPendientesDeAviso, "umbralesPendientesDeAviso");
+  function checkBudgetPushAlerts() {
+    umbralesPendientesDeAviso().forEach(function(u) {
+      const cat = catInfo(u.catId);
+      const aviso = budgetAlertText(cat.nombre, u.umbral, u.gastado, u.meta);
+      const seIntento = enviarPushHogar(aviso.titulo, aviso.mensaje);
+      if (seIntento) BUDGET_ALERTS_SENT[u.key] = true;
     });
   }
   __name(checkBudgetPushAlerts, "checkBudgetPushAlerts");
@@ -5513,6 +5728,7 @@
   function renderMenuView() {
     document.getElementById("header-title").textContent = "Men\xFA";
     if (state.menuSection === "cuenta") renderMenuCuenta();
+    else if (state.menuSection === "periodo") renderMenuPeriodo();
     else if (state.menuSection === "categorias") renderMenuCategorias();
     else if (state.menuSection === "medios") renderMenuMedios();
     else if (state.menuSection === "reglas") renderMenuReglas();
@@ -5535,16 +5751,16 @@
     return JSON.parse(JSON.stringify(v));
   }
   __name(clone, "clone");
-  function pad2(n) {
+  function pad22(n) {
     return n < 10 ? "0" + n : "" + n;
   }
-  __name(pad2, "pad2");
+  __name(pad22, "pad2");
   function ymdOf(d) {
-    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+    return d.getFullYear() + "-" + pad22(d.getMonth() + 1) + "-" + pad22(d.getDate());
   }
   __name(ymdOf, "ymdOf");
   function ymOf(d) {
-    return d.getFullYear() + "-" + pad2(d.getMonth() + 1);
+    return d.getFullYear() + "-" + pad22(d.getMonth() + 1);
   }
   __name(ymOf, "ymOf");
   function dateInMonth(monthsBack, day) {
@@ -5962,7 +6178,7 @@
       list = list.filter((t) => t.categorias.some((c) => categoryFilterMatches(c.cat, state.categoryFilter)));
     }
     if (state.categoryFilterMonth) {
-      list = state.categoryFilterMonth.length === 4 ? list.filter((t) => t.fecha.slice(0, 4) === state.categoryFilterMonth) : list.filter((t) => t.fecha.slice(0, 7) === state.categoryFilterMonth);
+      list = state.categoryFilterMonth.length === 4 ? list.filter((t) => periodoDeTx(t).slice(0, 4) === state.categoryFilterMonth) : list.filter((t) => periodoDeTx(t) === state.categoryFilterMonth);
     }
     if (state.searchQuery.trim()) {
       const q = normalize(state.searchQuery);
@@ -6108,10 +6324,10 @@
     const searchRow = '<div class="search-row"><div class="search-field"><span class="search-icon">' + ICONS.search + '</span><input type="text" class="search-input" id="tx-search-input" placeholder="Buscar por comercio, ej: uber" value="' + (state.searchQuery || "").replace(/"/g, "&quot;") + '"><button class="search-clear" id="tx-search-clear" data-clear-search aria-label="Borrar b\xFAsqueda" ' + (state.searchQuery ? "" : "hidden") + ">" + ICONS.close + '</button></div><button class="filter-open-btn' + (advCount ? " active" : "") + '" data-open-filters aria-label="Filtros">' + ICONS.filterFunnel + (advCount ? '<span class="filter-badge">' + advCount + "</span>" : "") + "</button></div>";
     let sueldoBanner = "";
     if (state.filter === "todas" && !state.categoryFilter && !state.searchQuery.trim()) {
-      const ym = todayISO().slice(0, 7);
+      const ym = periodoDe(todayISO(), "sueldo");
       const last = lastSalaryTx();
       if (last && !currentMonthHasSalary() && state.salaryBannerDismissedMonth !== ym) {
-        sueldoBanner = '<div class="card sueldo-suggestion"><div class="sueldo-suggestion-title">\xBFYa te lleg\xF3 tu sueldo de ' + (MONTH_LABEL[ym] || ym) + '?</div><div class="sueldo-suggestion-sub">Como no manda correo, no se agrega sola \u2014 la \xFAltima vez fue ' + money(last.monto) + '.</div><div class="sueldo-suggestion-actions"><button class="chip" data-dismiss-salary-suggestion>Todav\xEDa no</button><button class="save-tx-btn" data-confirm-salary-suggestion="' + last.id + '">Confirmar o ajustar</button></div></div>';
+        sueldoBanner = '<div class="card sueldo-suggestion"><div class="sueldo-suggestion-title">\xBFYa te lleg\xF3 tu sueldo de ' + (MONTH_LABEL[ym] || monthLabelFor(ym)) + '?</div><div class="sueldo-suggestion-sub">Como no manda correo, no se agrega sola \u2014 la \xFAltima vez fue ' + money(last.monto) + '.</div><div class="sueldo-suggestion-actions"><button class="chip" data-dismiss-salary-suggestion>Todav\xEDa no</button><button class="save-tx-btn" data-confirm-salary-suggestion="' + last.id + '">Confirmar o ajustar</button></div></div>';
       }
     }
     const chipRowPrevio = document.querySelector("#view-root .chip-row");
@@ -6138,8 +6354,8 @@
   __name(renderCuotasProximasBanner, "renderCuotasProximasBanner");
   function openSalarySuggestionSheet(lastId) {
     const last = getTx(lastId);
-    const ym = todayISO().slice(0, 7);
-    const mesNombre = (MONTH_LABEL[ym] || "").split(" ")[0] || "";
+    const ym = periodoDe(todayISO(), "sueldo");
+    const mesNombre = (MONTH_LABEL[ym] || monthLabelFor(ym) || "").split(" ")[0] || "";
     openNewTxSheet("ingreso");
     state.draftTx.comercio = mesNombre ? "Sueldo " + mesNombre : "Sueldo";
     state.draftTx.monto = last ? last.monto : 0;
@@ -6355,7 +6571,7 @@
     }
     const dismissSueldo = e.target.closest("[data-dismiss-salary-suggestion]");
     if (dismissSueldo) {
-      state.salaryBannerDismissedMonth = todayISO().slice(0, 7);
+      state.salaryBannerDismissedMonth = periodoDe(todayISO(), "sueldo");
       renderTransactionsView();
       return;
     }
@@ -6891,7 +7107,7 @@
       const meta = INVESTMENT_GOALS.find((m) => m.id === id);
       state.editingGoalId = id;
       state.confirmDeleteGoalId = null;
-      state.goalDraft = meta ? { nombre: meta.nombre, montoObjetivo: meta.montoObjetivo != null ? String(meta.montoObjetivo) : "", aporteMensualMeta: meta.aporteMensualMeta != null ? String(meta.aporteMensualMeta) : "", aportadoInicial: String(meta.startingAmount || 0), mesInicio: meta.startMonth || todayISO().slice(0, 7), plazo: meta.plazo || "", comision: meta.comision != null ? String(meta.comision) : "" } : { nombre: "", montoObjetivo: "", aporteMensualMeta: "", aportadoInicial: "", mesInicio: todayISO().slice(0, 7), plazo: "", comision: "" };
+      state.goalDraft = meta ? { nombre: meta.nombre, montoObjetivo: meta.montoObjetivo != null ? String(meta.montoObjetivo) : "", aporteMensualMeta: meta.aporteMensualMeta != null ? String(meta.aporteMensualMeta) : "", aportadoInicial: String(meta.startingAmount || 0), mesInicio: meta.startMonth || periodoActual(), plazo: meta.plazo || "", comision: meta.comision != null ? String(meta.comision) : "" } : { nombre: "", montoObjetivo: "", aporteMensualMeta: "", aportadoInicial: "", mesInicio: periodoActual(), plazo: "", comision: "" };
       renderInvestmentsView();
       return;
     }
@@ -6901,7 +7117,7 @@
       if (PLATFORM_DATA[addGoalPlatformId] && PLATFORM_DATA[addGoalPlatformId].sinValuacion) return;
       state.editingGoalId = "nueva";
       state.addGoalPlatformId = addGoalPlatformId;
-      state.goalDraft = { nombre: "", montoObjetivo: "", aporteMensualMeta: "", aportadoInicial: "", mesInicio: todayISO().slice(0, 7), plazo: "", comision: "" };
+      state.goalDraft = { nombre: "", montoObjetivo: "", aporteMensualMeta: "", aportadoInicial: "", mesInicio: periodoActual(), plazo: "", comision: "" };
       renderInvestmentsView();
       return;
     }
@@ -6930,7 +7146,7 @@
       const aportadoInicialVal = aportadoInicialRaw === "" ? 0 : safeEvalExpr(aportadoInicialRaw);
       const startingAmount = aportadoInicialVal !== null && aportadoInicialVal >= 0 ? Math.round(aportadoInicialVal) : 0;
       const mesInicioRaw = (state.goalDraft.mesInicio || "").trim();
-      const startMonth = /^\d{4}-\d{2}$/.test(mesInicioRaw) ? mesInicioRaw : todayISO().slice(0, 7);
+      const startMonth = /^\d{4}-\d{2}$/.test(mesInicioRaw) ? mesInicioRaw : periodoActual();
       if (nombre && objetivoValido && aporteValido) {
         const montoObjetivo = objetivoRaw !== "" && objetivoVal !== null ? Math.round(objetivoVal) : void 0;
         const aporteMensualMeta = aporteRaw !== "" && aporteVal !== null ? Math.round(aporteVal) : void 0;
@@ -6992,7 +7208,7 @@
         state.openPlatformId = platId;
         state.editingGoalId = "nueva";
         state.addGoalPlatformId = platId;
-        state.goalDraft = { nombre: "", montoObjetivo: "", aporteMensualMeta: "", aportadoInicial: "", mesInicio: todayISO().slice(0, 7), plazo: "", comision: "" };
+        state.goalDraft = { nombre: "", montoObjetivo: "", aporteMensualMeta: "", aportadoInicial: "", mesInicio: periodoActual(), plazo: "", comision: "" };
         toast("Crea tu meta y vuelve a clasificar esta transacci\xF3n");
       } else {
         toast("Primero agrega una plataforma de inversi\xF3n");
@@ -7057,7 +7273,7 @@
       const comisionRaw = state.platformDraft.comision.trim();
       const comisionVal = comisionRaw === "" ? null : safeEvalExpr(comisionRaw);
       if (valor !== null && valor >= 0) {
-        const mesActual = todayISO().slice(0, 7);
+        const mesActual = periodoActual();
         PLATFORM_DATA[id].valorHistorial[mesActual] = Math.round(valor);
         PLATFORM_DATA[id].fechaActualizacion = todayISO();
         PLATFORM_DATA[id].tasaAnual = tasaRaw !== "" && tasa !== null ? tasa : null;
@@ -8243,7 +8459,7 @@
     const addCatBtn = e.target.closest("[data-add-cat]");
     if (addCatBtn) {
       state.editingCategoryId = "nueva";
-      state.catDraft = { nombre: "", tipo: "gasto", colorHue: nextCategoryHue(CATEGORIES, "gasto"), colorHueTouched: false, icon: "\u{1F3F7}\uFE0F" };
+      state.catDraft = { nombre: "", tipo: "gasto", colorHue: nextCategoryHue(CATEGORIES, "gasto"), colorHueTouched: false, icon: "\u{1F3F7}\uFE0F", imputaAlMesDeLlegada: false };
       renderMenuView();
       return;
     }
@@ -8253,7 +8469,7 @@
       const c = CATEGORIES[id];
       state.editingCategoryId = id;
       state.confirmDeleteCatId = null;
-      state.catDraft = { nombre: c.nombre, tipo: c.tipo, colorHue: c.colorHue, colorHueTouched: true, icon: c.icon };
+      state.catDraft = { nombre: c.nombre, tipo: c.tipo, colorHue: c.colorHue, colorHueTouched: true, icon: c.icon, imputaAlMesDeLlegada: !!c.imputaAlMesDeLlegada };
       renderMenuView();
       return;
     }
@@ -8279,15 +8495,34 @@
         return;
       }
       if (idAttr === "nueva") {
-        CATEGORIES["cat_" + Date.now()] = { nombre: d.nombre.trim(), tipo: d.tipo, colorHue: d.colorHue, icon: d.icon };
+        const nueva = { nombre: d.nombre.trim(), tipo: d.tipo, colorHue: d.colorHue, icon: d.icon };
+        if (d.tipo === "ingreso" && d.imputaAlMesDeLlegada) nueva.imputaAlMesDeLlegada = true;
+        CATEGORIES["cat_" + Date.now()] = nueva;
         toast("Categor\xEDa creada");
       } else {
         CATEGORIES[idAttr].nombre = d.nombre.trim();
         CATEGORIES[idAttr].colorHue = d.colorHue;
         CATEGORIES[idAttr].icon = d.icon;
+        if (CATEGORIES[idAttr].tipo === "ingreso" && d.imputaAlMesDeLlegada) CATEGORIES[idAttr].imputaAlMesDeLlegada = true;
+        else delete CATEGORIES[idAttr].imputaAlMesDeLlegada;
+        asegurarPeriodosDeTransacciones();
         toast("Categor\xEDa actualizada");
       }
       state.editingCategoryId = null;
+      renderMenuView();
+      return;
+    }
+    const saveDiaInicioBtn = e.target.closest("[data-save-dia-inicio]");
+    if (saveDiaInicioBtn) {
+      const raw = state.diaInicioDraft !== "" ? state.diaInicioDraft : String(getDiaInicioPeriodo());
+      const n = parseInt(String(raw).replace(/\D/g, ""), 10);
+      if (!(n >= DIA_INICIO_MIN && n <= DIA_INICIO_MAX)) {
+        toast("Pon un d\xEDa entre " + DIA_INICIO_MIN + " y " + DIA_INICIO_MAX);
+        return;
+      }
+      aplicarDiaInicioPeriodo(n);
+      state.diaInicioDraft = "";
+      toast(n === 1 ? "Listo: el mes vuelve a partir el d\xEDa 1" : "Listo: el mes parte el d\xEDa " + n);
       renderMenuView();
       return;
     }
@@ -9026,7 +9261,7 @@
       const tx = getTx(txFieldFecha.getAttribute("data-tx"));
       if (tx) {
         tx.fecha = txFieldFecha.value;
-        ensureMonthExists(tx.fecha.slice(0, 7));
+        ensureMonthExists(periodoDeTx(tx));
         const hintEl = document.querySelector(".edit-day-hint");
         if (hintEl) hintEl.textContent = dayLabel(tx.fecha);
         const metaEl = document.querySelector(".sheet-top .meta");
@@ -9115,6 +9350,16 @@
       const esValor = newPlatformFieldName === "valor";
       state.newPlatformDraft[newPlatformFieldName] = esValor ? stripThousandsMarks(newPlatformField.value) : newPlatformField.value;
       if (esValor) liveFormatThousands(newPlatformField);
+      return;
+    }
+    const diaInicioField = e.target.closest("[data-dia-inicio-field]");
+    if (diaInicioField) {
+      state.diaInicioDraft = diaInicioField.value.replace(/\D/g, "");
+      return;
+    }
+    const catDraftImputa = e.target.closest("[data-cat-draft-imputa]");
+    if (catDraftImputa) {
+      state.catDraft.imputaAlMesDeLlegada = !!catDraftImputa.checked;
       return;
     }
     const catDraftField = e.target.closest("[data-cat-draft-field]");
@@ -9619,7 +9864,7 @@
   var saveTimer = null;
   var lastSavedBlobJSON = null;
   function emptyAppStateBlob() {
-    const ym = todayISO().slice(0, 7);
+    const ym = periodoActual();
     const catsBase = {};
     Object.keys(CATEGORY_SEED_DEFAULTS).forEach(function(k) {
       catsBase[k] = Object.assign({}, CATEGORY_SEED_DEFAULTS[k]);
@@ -9641,6 +9886,7 @@
       presupuestoAvisosEnviados: {},
       months: [ym],
       monthLabel: monthLabelObj,
+      diaInicioPeriodo: 1,
       // A diferencia de categorías/medios de pago, no hay un valor "de ejemplo" razonable para
       // los nombres de personas con las que reparte gastos -- una cuenta nueva de verdad arranca
       // sin ninguno, no con los 4 nombres de la maqueta (Cata/Fran/Pancho/Mamá).
@@ -9672,6 +9918,7 @@
       metasTotalChecks: TOTAL_GOAL_CHECKS,
       presupuestoAvisosEnviados: BUDGET_ALERTS_SENT,
       notasCategoria: NOTAS_CATEGORIA,
+      diaInicioPeriodo: getDiaInicioPeriodo(),
       months: MONTHS,
       monthLabel: MONTH_LABEL,
       contactos: CONTACTS,
@@ -9695,6 +9942,7 @@
     });
     const mediosBlob = blob.mediosPago && Object.keys(blob.mediosPago).length ? blob.mediosPago : { efectivo: { nombre: "Efectivo", corto: "Efectivo", icon: "cash" } };
     Object.assign(PAYMENT_METHODS, mediosBlob);
+    setDiaInicioPeriodo(blob.diaInicioPeriodo);
     setTransactions(blob.transacciones || []);
     TRANSACTIONS.forEach(function(t) {
       if (t.estado === "pendiente" && t.categorias.length > 0) t.estado = "confirmado";
@@ -9723,7 +9971,7 @@
     setPlatformData(blob.plataformas || {});
     setTotalGoalChecks(blob.metasTotalChecks || {});
     setBudgetAlertsSent(blob.presupuestoAvisosEnviados || {});
-    const ym = todayISO().slice(0, 7);
+    const ym = periodoActual();
     const meses = blob.months && blob.months.length ? blob.months.slice().sort() : [ym];
     MONTHS.length = 0;
     meses.forEach(function(m) {
@@ -9736,6 +9984,7 @@
     MONTHS.forEach(function(m) {
       MONTH_LABEL[m] = ml[m] || monthLabelFor(m);
     });
+    asegurarPeriodosDeTransacciones();
     setPlanner(blob.planificador || getPlannerDefaults());
     setGoalIdCounter(INVESTMENT_GOALS.reduce(function(mx, m) {
       const n = parseInt(String(m.id).replace(/[^0-9]/g, ""), 10);
@@ -11239,7 +11488,7 @@
     if (d.pagador) tx.pagador = d.pagador;
     if (d.divisionTipo) tx.divisionTipo = d.divisionTipo;
     TRANSACTIONS.push(tx);
-    ensureMonthExists(tx.fecha.slice(0, 7));
+    ensureMonthExists(periodoDeTx(tx));
     if (tx.tipo === "inversion" && tx.categorias[0]) {
       bumpPlatformValueForContribution(platformIdForInvestmentCat(tx.categorias[0].cat), tx.monto);
     }
@@ -11703,6 +11952,31 @@
     state.monthIndex = Math.min(state.monthIndex, MONTHS.length - 1);
   }
   __name(ensureMonthExists, "ensureMonthExists");
+  function asegurarPeriodosDeTransacciones() {
+    TRANSACTIONS.forEach((t) => {
+      const ym = periodoDeTx(t);
+      if (!MONTHS.includes(ym)) {
+        MONTHS.push(ym);
+      }
+      if (!MONTH_LABEL[ym]) MONTH_LABEL[ym] = monthLabelFor(ym);
+    });
+    const hoy = periodoActual();
+    if (!MONTHS.includes(hoy)) {
+      MONTHS.push(hoy);
+    }
+    if (!MONTH_LABEL[hoy]) MONTH_LABEL[hoy] = monthLabelFor(hoy);
+    MONTHS.sort();
+  }
+  __name(asegurarPeriodosDeTransacciones, "asegurarPeriodosDeTransacciones");
+  function aplicarDiaInicioPeriodo(v) {
+    const n = setDiaInicioPeriodo(v);
+    asegurarPeriodosDeTransacciones();
+    state.monthIndex = MONTHS.indexOf(periodoActual());
+    state.categoryFilterMonth = null;
+    state.evolutionSelectedMonth = null;
+    return n;
+  }
+  __name(aplicarDiaInicioPeriodo, "aplicarDiaInicioPeriodo");
   function dateForInstallment(rootFecha, monthsAhead) {
     const ym = monthAddStr(rootFecha.slice(0, 7), monthsAhead);
     const day = parseInt(rootFecha.slice(8, 10), 10);
@@ -11717,7 +11991,7 @@
     if (root && root.cuotas && root.cuotas.total > 1) {
       for (let k = 2; k <= root.cuotas.total; k++) {
         const fecha = dateForInstallment(root.fecha, k - 1);
-        ensureMonthExists(fecha.slice(0, 7));
+        ensureMonthExists(periodoDeTx({ fecha, categorias: root.categorias }));
         TRANSACTIONS.push({
           id: root.id + "-c" + k,
           fecha,
@@ -11780,6 +12054,7 @@
     // goalCapablePlatformIds() in views/inversiones.ts for the explicit guard against that anyway.
     otros: { nombre: "Otros", tipo: "inversion", colorHue: 288, icon: "layers" }
   };
+  setCategoriasParaPeriodo(CATEGORIES);
   var CATEGORY_SEED_DEFAULTS = (function() {
     const out = {};
     Object.keys(CATEGORIES).forEach(function(k) {
@@ -11950,7 +12225,7 @@
     }
   };
   function computeDefaultPlanBase() {
-    const currentMonth = todayISO().slice(0, 7);
+    const currentMonth = periodoActual();
     const t = monthTotals(currentMonth);
     return Math.max(0, Math.round(t.ingresos - t.gastos));
   }
@@ -12064,7 +12339,7 @@
   var MONTH_LABEL = { "2026-04": "Abril 2026", "2026-05": "Mayo 2026", "2026-06": "Junio 2026", "2026-07": "Julio 2026", "2026-08": "Agosto 2026" };
   var MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   function currentMonthIndex() {
-    const ym = todayISO().slice(0, 7);
+    const ym = periodoActual();
     if (!MONTHS.includes(ym)) {
       MONTHS.push(ym);
       MONTHS.sort();
@@ -12183,7 +12458,7 @@
     // id of the sub-tab currently being dragged, or null
     // ---- Menu ----
     menuSection: null,
-    // null | 'categorias' | 'medios' | 'reglas' | 'exportar' | 'respaldo' | 'importar' | 'demo' | 'asesoria' | 'cuenta' | 'importarcorreo' | 'notificaciones' | 'historial'
+    // null | 'categorias' | 'medios' | 'reglas' | 'exportar' | 'respaldo' | 'importar' | 'demo' | 'asesoria' | 'cuenta' | 'importarcorreo' | 'notificaciones' | 'historial' | 'periodo'
     emailImportLoaded: false,
     // whether the import code has already been loaded at least once
     emailImportLoading: false,
@@ -12230,7 +12505,9 @@
     // catId being edited, 'nueva', or null
     confirmDeleteCatId: null,
     // catId showing "are you sure?" before actually deleting it
-    catDraft: { nombre: "", tipo: "gasto", colorHue: 95, colorHueTouched: false, icon: "more" },
+    catDraft: { nombre: "", tipo: "gasto", colorHue: 95, colorHueTouched: false, icon: "more", imputaAlMesDeLlegada: false },
+    diaInicioDraft: "",
+    // texto del campo "El mes parte el día" mientras se edita (Menú > Período)
     editingPaymentMethodId: null,
     // medioId being edited, 'nueva', or null (different from the mini-form inside the new-transaction sheet)
     confirmDeletePaymentMethodId: null,
@@ -12343,10 +12620,7 @@
   var subtabDrag = null;
   var suppressNextSubtabClick = false;
   function todayISO() {
-    const d = /* @__PURE__ */ new Date();
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    return d.getFullYear() + "-" + mm + "-" + dd;
+    return fechaLocalISO();
   }
   __name(todayISO, "todayISO");
   function normalize(s) {
