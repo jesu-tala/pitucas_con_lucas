@@ -1,3 +1,4 @@
+import { periodoDeTx } from './periodo';
 import { esc } from './esc';
 import { allCollected, catInfo, dayLabel, incomeNatureOf, netIncomeTx, paymentMethodInfo, pendingEffectiveAmount, pendingLinkedTo, allPendingReceivables, receivableTotal, hasReceivableType, receivableAssignedTotal, incomeAssignedTotal, receivablesLinkedFrom, receivableEstado } from './helpers';
 import { navPopIfTop, navPush } from './nav';
@@ -1317,7 +1318,7 @@ export function saveDraftTx(){
   if(d.pagador) tx.pagador = d.pagador;
   if(d.divisionTipo) tx.divisionTipo = d.divisionTipo;
   TRANSACTIONS.push(tx);
-  ensureMonthExists(tx.fecha.slice(0,7));
+  ensureMonthExists(periodoDeTx(tx));
   // See bumpPlatformValueForContribution (views/inversiones.ts) -- a brand new inversión
   // transaction already classified to a Goal/General bucket counts as money landing in that
   // platform right now, same as any other creation/edit/delete of one.

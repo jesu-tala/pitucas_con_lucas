@@ -9,8 +9,10 @@
 // Con el corte configurado, la ventana se alinea al período de facturación de verdad (del 25 al
 // 24, por ejemplo), tenga o no movimientos en los bordes.
 //
-// Y lo que NO debe pasar, que es la otra mitad del pedido: el corte aplica SOLO a la
-// reconciliación. Balance, Presupuesto y Evolución siguen por mes calendario.
+// Y lo que NO debe pasar, que es la otra mitad del pedido: el corte de la TARJETA aplica SOLO a la
+// reconciliación. Balance, Presupuesto y Evolución siguen por mes calendario mientras el período
+// global (diaInicioPeriodo, ver periodo.ts) esté en su valor por defecto, 1 -- que es lo que
+// este test usa. El período global es otro ajuste, cubierto en audit_periodo.js.
 const fs = require('fs');
 const path = require('path');
 const { openApp, check, finish } = require('./lib/test_kit');

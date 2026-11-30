@@ -1,3 +1,4 @@
+import { periodoActual, periodoDeTx, periodosDelAnio } from '../periodo';
 import { esc } from '../esc';
 import { GOAL_TERM, catInfo, aggregatedTxAmount, metasContables, termChip } from '../helpers';
 import { categoriesCollidingWithHue, categoryColorVars, categoryFillCss } from '../category-colors';
@@ -113,7 +114,7 @@ export function bumpPlatformValueForContribution(platformId, deltaMonto){
   if(!platformId || !deltaMonto) return;
   const plat = PLATFORM_DATA[platformId];
   if(!plat || plat.sinValuacion) return;
-  const mesActual = todayISO().slice(0,7);
+  const mesActual = periodoActual();
   ensureMonthExists(mesActual); // valorHistorial[mesActual] would otherwise be invisible to
                                  // platformValorMonths/platformCurrentValue, both filtered by MONTHS.
   const base = plat.valorHistorial[mesActual]!=null ? plat.valorHistorial[mesActual] : platformCurrentValue(platformId);
@@ -128,10 +129,7 @@ export function platformDiasDesdeActualizacion(id){
 // TODAY's year -- not a range that depends on which months have data. That way, once it's
 // 2027, this automatically returns the 12 months of 2027 instead of still showing 2026.
 export function inversionesMonthsCalendarYear(){
-  const year = todayISO().slice(0,4);
-  const out = [];
-  for(let m=1; m<=12; m++) out.push(year+'-'+String(m).padStart(2,'0'));
-  return out;
+  return periodosDelAnio(periodoActual().slice(0,4));
 }
 // true if ALL active platforms already have a stored value for that month -- used to decide
 // whether the month has "real data" or whether the chart should leave a gap there (a future
@@ -152,7 +150,7 @@ export function aportadoAcumuladoHastaMesONull(monthKey){
   let total = 0;
   TRANSACTIONS.forEach(t=>{
     if(t.tipo!=='inversion' || t.estado==='no_es_gasto') return;
-    if(t.fecha.slice(0,7) <= monthKey) total += aggregatedTxAmount(t);
+    if(periodoDeTx(t) <= monthKey) total += aggregatedTxAmount(t);
   });
   return total;
 }
@@ -164,7 +162,7 @@ export function platformGeneralAmountHastaMes(platformId, monthKey){
   let total = 0;
   TRANSACTIONS.forEach(t=>{
     if(t.tipo!=='inversion') return;
-    if(t.fecha.slice(0,7) > monthKey) return;
+    if(periodoDeTx(t) > monthKey) return;
     t.categorias.forEach(c=>{ if(c.cat===generalId) total += c.monto; });
   });
   return total;
@@ -520,7 +518,7 @@ export function planGroupBlock(plazoKey){
 export function renderPlanificadorSection(){
   const P = PLANNER;
   const defaultBase = computeDefaultPlanBase();
-  const mesActualLabel = MONTH_LABEL[todayISO().slice(0,7)] || '';
+  const mesActualLabel = MONTH_LABEL[periodoActual()] || '';
 
   return '<div class="section-title">Planificador de sueldo</div>'+
     '<div class="card plan-base-card">'+
@@ -628,7 +626,7 @@ export function renderInvestmentsView(){
   // move this bar. otrosAporteAnio (flow-only goals, General buckets, "Otros") is real investment
   // too, just never allowed to push this specific bar past 100%, so it's shown as a separate
   // informational line instead.
-  const anio = todayISO().slice(0,4);
+  const anio = periodoActual().slice(0,4);
   const {objetivoAnual, aporteAnio, otrosAporteAnio} = annualInvestmentGoalProgress(anio);
   const anualPct = objetivoAnual>0 ? (aporteAnio/objetivoAnual)*100 : 0;
   const otrosAporteLine = otrosAporteAnio>0

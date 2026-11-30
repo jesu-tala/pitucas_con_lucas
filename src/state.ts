@@ -1,4 +1,5 @@
 import { monthLabelFor } from './shared-expenses';
+import { fechaLocalISO, periodoActual, setCategoriasParaPeriodo } from './periodo';
 import { AppState, Category, SharedExpense, Group, GroupParticipant, CategoryMapping, GroupCategoryRule, PaymentMethod, PaidBalance, Transaction, InvestmentGoal, PlatformData } from './types';
 import { monthTotals } from './views/evolucion';
 import { round1 } from './views/inversiones';
@@ -44,6 +45,10 @@ export const CATEGORIES: Record<string, Category> = {
   // goalCapablePlatformIds() in views/inversiones.ts for the explicit guard against that anyway.
   otros:{nombre:'Otros', tipo:'inversion', colorHue:288, icon:'layers'}
 };
+// periodo.ts necesita saber qué categorías se imputan al mes de llegada. Se le entrega la
+// REFERENCIA de CATEGORIES (que se muta en el lugar y nunca se reasigna), así siempre ve las
+// categorías vigentes sin que periodo.ts tenga que importar nada de acá.
+setCategoriasParaPeriodo(CATEGORIES);
 // Snapshot of the "factory" categories (only gasto/ingreso, no investment platforms — each
 // person creates those from scratch) — taken ONCE here, before anything touches it, so the
 // initial state of a truly new account can be built without dragging along the sample data
@@ -225,7 +230,7 @@ export let PLATFORM_DATA: Record<string, PlatformData> = {
 // term system that already exists in Investments), plus a sub-split of how the long-term leg
 // is made up (ETF/crypto/speculative).
 export function computeDefaultPlanBase(){
-  const currentMonth = todayISO().slice(0,7);
+  const currentMonth = periodoActual();
   const t = monthTotals(currentMonth);
   return Math.max(0, Math.round(t.ingresos - t.gastos));
 }
@@ -369,7 +374,7 @@ export const MONTHS_LONG=['enero','febrero','marzo','abril','mayo','junio','juli
 // bought something in 6 installments this month, MONTHS extends several months into the
 // future), and that's why Balance/Budget must always open on today's month, not that future one.
 export function currentMonthIndex(){
-  const ym = todayISO().slice(0,7);
+  const ym = periodoActual();
   if(!MONTHS.includes(ym)){ MONTHS.push(ym); MONTHS.sort(); if(!MONTH_LABEL[ym]) MONTH_LABEL[ym] = monthLabelFor(ym); }
   return MONTHS.indexOf(ym);
 }
@@ -462,7 +467,7 @@ export const state: AppState = {
   subtabDragId:null,           // id of the sub-tab currently being dragged, or null
 
   // ---- Menu ----
-  menuSection:null,            // null | 'categorias' | 'medios' | 'reglas' | 'exportar' | 'respaldo' | 'importar' | 'demo' | 'asesoria' | 'cuenta' | 'importarcorreo' | 'notificaciones' | 'historial'
+  menuSection:null,            // null | 'categorias' | 'medios' | 'reglas' | 'exportar' | 'respaldo' | 'importar' | 'demo' | 'asesoria' | 'cuenta' | 'importarcorreo' | 'notificaciones' | 'historial' | 'periodo'
   emailImportLoaded:false,     // whether the import code has already been loaded at least once
   emailImportLoading:false,
   emailImportError:null,
@@ -491,7 +496,8 @@ export const state: AppState = {
   salaryBannerDismissedMonth:null, // 'YYYY-MM' of the month "Not now" was tapped on the salary suggestion
   editingCategoryId:null,      // catId being edited, 'nueva', or null
   confirmDeleteCatId:null,     // catId showing "are you sure?" before actually deleting it
-  catDraft:{nombre:'', tipo:'gasto', colorHue:95, colorHueTouched:false, icon:'more'},
+  catDraft:{nombre:'', tipo:'gasto', colorHue:95, colorHueTouched:false, icon:'more', imputaAlMesDeLlegada:false},
+  diaInicioDraft:'',           // texto del campo "El mes parte el día" mientras se edita (Menú > Período)
   editingPaymentMethodId:null, // medioId being edited, 'nueva', or null (different from the mini-form inside the new-transaction sheet)
   confirmDeletePaymentMethodId:null, // medioId showing "are you sure?" before actually deleting it
   medioDraft:{nombre:'', corto:'', icon:'card', diaCorte:''},
@@ -579,10 +585,7 @@ export let suppressNextSubtabClick = false;
 // Before connecting the real account this returned a fixed date ('2026-08-28', the demo
 // mockup's "today") — with real data it has to be today's actual date.
 export function todayISO(){
-  const d = new Date();
-  const mm = String(d.getMonth()+1).padStart(2,'0');
-  const dd = String(d.getDate()).padStart(2,'0');
-  return d.getFullYear()+'-'+mm+'-'+dd;
+  return fechaLocalISO();
 }
 export function normalize(s){
   return (s||'').toString().toLowerCase().normalize('NFD').replace(new RegExp('[̀-ͯ]','g'),'');

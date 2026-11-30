@@ -1,3 +1,4 @@
+import { getDiaInicioPeriodo } from './periodo';
 /* ===================== AUTOMATIC RECONCILIATION (motor) =====================
    Pure functions -- like shared-expenses.ts's balance engine, they don't touch Supabase or the
    DOM, only TRANSACTIONS/PAYMENT_METHODS already loaded in memory, so they're easy to cover with
@@ -213,10 +214,18 @@ function nivel(c: MatchConfidence): number { return c==='alta' ? 3 : c==='media'
 export function diasCorteDeFamilia(tipoCartola: string | null): number[] {
   const iconEsperado = tipoCartola==='tarjeta_nacional' ? 'card' : tipoCartola==='cuenta_corriente' ? 'bank' : null;
   if(!iconEsperado) return [];
-  return Object.keys(PAYMENT_METHODS)
+  const propios = Object.keys(PAYMENT_METHODS)
     .filter(id => PAYMENT_METHODS[id] && PAYMENT_METHODS[id].icon===iconEsperado)
     .map(id => PAYMENT_METHODS[id].diaCorte)
     .filter(d => typeof d==='number' && d>=1 && d<=31) as number[];
+  if(propios.length) return propios;
+  // Sin corte propio en ninguna tarjeta: se usa el día de inicio del período global ("el mes
+  // parte el día 20" = la facturación cierra el 19), así quien ya configuró su período no tiene
+  // que repetir el mismo número en cada tarjeta. Solo para tarjetas: el estado de una cuenta
+  // corriente sigue su propio mes. Con inicio 1 (el valor por defecto) no hay corte global y todo
+  // sigue exactamente como antes. Un corte propio de la tarjeta siempre manda sobre este.
+  const inicio = getDiaInicioPeriodo();
+  return tipoCartola==='tarjeta_nacional' && inicio>1 ? [inicio-1] : [];
 }
 // La ventana de facturación con corte `dia` que CONTIENE a la fecha dada.
 function ventanaDeCorte(fechaISO: string, dia: number): {desde: string; hasta: string} {

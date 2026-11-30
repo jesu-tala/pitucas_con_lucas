@@ -1,5 +1,6 @@
+import { periodoActual, getDiaInicioPeriodo, diaDelPeriodo, proximoReinicio, fechaCorta } from '../periodo';
 import { esc } from '../esc';
-import { catInfo, catNetAmount, netExpenseTx, monthlyReimbursementTotal, reimbursementTotalForMonths, txsOfMonth } from '../helpers';
+import { sueldoEsperadoPara, catInfo, catNetAmount, netExpenseTx, monthlyReimbursementTotal, reimbursementTotalForMonths, txsOfMonth } from '../helpers';
 import { categoryColorVars } from '../category-colors';
 import { ICONS, catIconMarkup } from '../icons';
 import { segmentedHtml } from '../sheet';
@@ -48,6 +49,8 @@ function renderOtrasEntradasCards(t){
   return html;
 }
 /* ===================== BUDGET (Phase 2) ===================== */
+// "Prom. 3 meses" cuando el mes es el calendario; "Prom. 3 períodos" cuando el mes parte otro día.
+function promTresLabel(){ return getDiaInicioPeriodo()>1 ? 'Prom. 3 períodos' : 'Prom. 3 meses'; }
 export function catMonthExpense(catId, monthKey){
   return txsOfMonth(monthKey)
     .filter(t=>t.tipo==='gasto' && t.estado!=='no_es_gasto')
@@ -137,7 +140,7 @@ export function renderBudgetCatCard(catId){
     const hayAlgoQueMostrar = gastadoSinMeta>0 || (promedioSinMeta!==null && promedioSinMeta>0);
     const cifrasSinMeta = !hayAlgoQueMostrar ? '' :
       '<div class="budget-cat-figs budget-cat-figs-sinmeta"><span class="tabular gastado-sinmeta">'+money(gastadoSinMeta)+'</span><span class="of-text"> este mes</span></div>'+
-      '<div class="budget-context muted">Prom. 3 meses: '+(promedioSinMeta===null?'sin datos':money(Math.round(promedioSinMeta)))+'</div>';
+      '<div class="budget-context muted">'+promTresLabel()+': '+(promedioSinMeta===null?'sin datos':money(Math.round(promedioSinMeta)))+'</div>';
     return '<div class="card budget-cat-card empty">'+
       '<span class="budget-cat-icon" style="'+categoryColorVars(cat)+'">'+catIconMarkup(cat.icon)+'</span>'+
       '<span class="budget-cat-name">'+esc(cat.nombre)+'</span>'+
@@ -151,8 +154,8 @@ export function renderBudgetCatCard(catId){
   const pct = meta>0 ? (gastado/meta)*100 : 0;
   const promedio3 = catPromedio3Meses(catId, month);
   const mesAnterior = catGastoMesAnterior(catId, month);
-  const contexto = 'Prom. 3 meses: '+(promedio3===null?'sin datos':money(Math.round(promedio3)))+
-    ' · Mes anterior: '+(mesAnterior===null?'sin datos':money(mesAnterior));
+  const contexto = promTresLabel()+': '+(promedio3===null?'sin datos':money(Math.round(promedio3)))+
+    ' · '+(getDiaInicioPeriodo()>1?'Período anterior':'Mes anterior')+': '+(mesAnterior===null?'sin datos':money(mesAnterior));
 
   return '<div class="card budget-cat-card">'+
     '<div class="budget-cat-head">'+
@@ -200,6 +203,13 @@ export function renderBudgetCatsCalce(meta){
   }
   return '<div class="budget-cats-calce warn">Categorías: '+money(sumaCats)+' asignados · '+money(Math.abs(diff))+' más que tu presupuesto total.</div>';
 }
+// "Se reinicia el 20 dic · quedan 20 días": solo en el período en curso y solo cuando el mes parte
+// otro día que el 1.
+function reinicioPresupuestoHtml(month){
+  if(getDiaInicioPeriodo()<=1 || month!==periodoActual()) return '';
+  const r = proximoReinicio();
+  return '<div class="budget-total-note muted" data-presupuesto-reinicio>Se reinicia el '+fechaCorta(r.fecha)+' · quedan '+r.quedan+' día'+(r.quedan===1?'':'s')+'</div>';
+}
 export function renderBudgetTotalCard(month){
   const monthTx = txsOfMonth(month);
   const gastoTotal = monthTx.filter(t=>t.tipo==='gasto' && t.estado!=='no_es_gasto').reduce((s,t)=>s+netExpenseTx(t),0);
@@ -224,6 +234,7 @@ export function renderBudgetTotalCard(month){
       '<button class="budget-edit-btn" data-edit-budget-total aria-label="Editar presupuesto total">'+ICONS.edit+'</button>'+
     '</div>'+
     '<div class="budget-total-note muted">Son tus gastos del mes — no incluye lo que aportas a inversión (eso se ve aparte en Balance).</div>'+
+    reinicioPresupuestoHtml(month)+
     '<div class="budget-total-figs"><span class="tabular gastado">'+money(gastoTotal)+'</span><span class="of-text"> de '+money(meta)+'</span></div>'+
     renderBudgetBar(pct)+
     '<div class="budget-total-remaining muted">'+(restante>=0 ? 'Te quedan '+money(restante)+' · llevas el '+Math.round(pct)+'% de tu presupuesto' : 'Te pasaste por '+money(Math.abs(restante))+' · ya usaste el '+Math.round(pct)+'% de tu presupuesto')+'</div>'+
@@ -304,6 +315,19 @@ function balancePeriodoSelectorHtml(){
   return segmentedHtml('balance-periodo', [{id:'mes',label:'Mes'},{id:'año',label:'Año'}], state.balancePeriodo);
 }
 
+// "Día 12 de 30 del período": solo en el período en curso y solo cuando el mes parte otro día que
+// el 1 (con inicio 1 es el mes calendario de siempre y no hace falta explicarlo).
+function diaDelPeriodoHtml(month){
+  if(getDiaInicioPeriodo()<=1 || month!==periodoActual()) return '';
+  const d = diaDelPeriodo();
+  return '<div class="muted tabular" style="text-align:center;font-size:12.5px;margin:-4px 0 10px;">Día '+d.dia+' de '+d.total+' del período</div>';
+}
+// "Sueldo esperado: 30 nov" -- línea discreta, nunca entra en los totales (ver sueldoEsperadoPara).
+function sueldoEsperadoLineHtml(month){
+  const f = sueldoEsperadoPara(month);
+  return f ? '<div class="muted" data-sueldo-esperado style="font-size:12.5px;padding:0 4px 10px;">Sueldo esperado: '+fechaCorta(f)+'</div>' : '';
+}
+
 export function renderBalanceView(){
   if(state.balancePeriodo==='año'){ renderBalanceViewAnio(); return; }
 
@@ -319,12 +343,14 @@ export function renderBalanceView(){
   const html =
     balancePeriodoSelectorHtml()+
     monthSwitcherHtml()+
+    diaDelPeriodoHtml(month)+
     '<div class="stat-grid">'+
       renderEntradasTile(mt, month)+
       '<div class="card stat-tile stat-gastos"><div class="stat-label">Gastos</div><div class="stat-value tabular">'+money(mt.gastos)+'</div></div>'+
       '<div class="card stat-tile stat-inversiones"><div class="stat-label">Inversiones</div><div class="stat-value tabular">'+money(mt.inversiones)+'</div></div>'+
       '<div class="card stat-tile stat-balance"><div class="stat-label">Balance</div><div class="stat-value tabular" style="color:'+(mt.balance>=0?'var(--income-ink)':'var(--expense-ink)')+'">'+money(mt.balance)+'</div></div>'+
     '</div>'+
+    sueldoEsperadoLineHtml(month)+
     renderReembolsoCard(monthlyReimbursementTotal(month), 'Reembolsado este mes')+
     renderOtrasEntradasCards(mt)+
     renderGoalSummaryCard(monthTx, mt.ingresos, investmentGoalPct())+
@@ -341,7 +367,7 @@ export function renderBalanceView(){
 // so Balance's annual totals are GUARANTEED to match Evolución's number-for-number, not just
 // "recomputed the same way by coincidence".
 function renderBalanceViewAnio(){
-  const year = todayISO().slice(0,4);
+  const year = periodoActual().slice(0,4);
   // yr.balance ya usa yr.entradas (TODAS las naturalezas), no yr.ingresos (ingreso REAL) -- ver
   // la nota en monthTotals/yearTotals (views/evolucion.ts) sobre por qué son 2 cosas distintas.
   const yr = yearTotals(year);
@@ -363,7 +389,7 @@ function renderBalanceViewAnio(){
   // The fix: scale the peso target by how many months of the year have actually elapsed so far
   // (never all 12 — that would project months that haven't happened yet), then express that
   // scaled peso target as a % of the year's actual accumulated income:
-  const mesesTranscurridos = fullYearMonths(year).filter(m=>m<=todayISO().slice(0,7));
+  const mesesTranscurridos = fullYearMonths(year).filter(m=>m<=periodoActual());
   const objetivoInversionAcumulado = monthlyInvestmentGoalCLP()*mesesTranscurridos.length;
   const metaInvPctAnio = yr.ingresos>0 ? (objetivoInversionAcumulado/yr.ingresos)*100 : 0;
 

@@ -61,11 +61,16 @@ function check(label, condition, extra) {
  * specifically tests the auth-gate's own initial-render timing -- can opt out and
  * inspect the page in its true just-loaded state.
  */
-async function openApp({ debug = true, viewport = { width: 420, height: 950 }, colorScheme, hideGate = true, waitAfter = 300, urlSuffix = '' } = {}) {
+async function openApp({ debug = true, viewport = { width: 420, height: 950 }, colorScheme, hideGate = true, waitAfter = 300, urlSuffix = '', timezoneId, fixedNow } = {}) {
   const browser = await chromium.launch(launchOpts);
   const contextOpts = { viewport };
   if (colorScheme) contextOpts.colorScheme = colorScheme;
+  // timezoneId / fixedNow: para los tests que dependen de la hora local (período contable). fixedNow
+  // congela new Date()/Date.now() en ese instante (un ISO con huso, ej. '2026-11-20T02:30:00Z');
+  // los timers siguen corriendo normal.
+  if (timezoneId) contextOpts.timezoneId = timezoneId;
   const context = await browser.newContext(contextOpts);
+  if (fixedNow) await context.clock.setFixedTime(new Date(fixedNow));
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));

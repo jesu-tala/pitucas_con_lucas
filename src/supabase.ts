@@ -1,7 +1,8 @@
+import { periodoActual, getDiaInicioPeriodo, setDiaInicioPeriodo } from './periodo';
 import { phone } from './events';
 import { applyCuotaMonto } from './helpers';
 import { render } from './render';
-import { monthLabelFor, regenerateInstallmentsFor } from './shared-expenses';
+import { monthLabelFor, regenerateInstallmentsFor, asegurarPeriodosDeTransacciones } from './shared-expenses';
 import { migrateLegacyCategoryColor } from './category-colors';
 import { CATEGORIES, CATEGORY_SEED_DEFAULTS, CONTACTS, ultimoRespaldo, setUltimoRespaldo, GROUP_CATEGORY_RULES, TRANSFER_INFO, PAYMENT_METHODS, SPENDING_GOAL_PCT, INVESTMENT_GOALS, TOTAL_GOAL_CHECKS, MONTHS, MONTH_LABEL, PLANNER, PLATFORM_DATA, BUDGETS, BUDGET_ALERTS_SENT, TRANSACTIONS, currentMonthIndex, getPlannerDefaults, importIdCounter, goalIdCounter, monthlyBudgetTotal, setTransferInfo, setSharedExpenses, setGroups, setGroupParticipants, setImportIdCounter, setCategoryMappings, setContacts, setGroupCategoryRules, setSpendingGoalPct, setInvestmentGoals, setTotalGoalChecks, setGoalIdCounter, setPlanner, setPlatformData, setBudgets, setBudgetAlertsSent, setMonthlyBudgetTotal, setPaidBalances, setTransactions, state, todayISO, NOTAS_CATEGORIA, setNotasCategoria} from './state';
 import { absorbImportedRows, loadSharedExpenses, checkBudgetPushAlerts, groupsRealtimeChannel, setGroupsRealtimeChannel, subscribeToGroupsLive } from './views/menu';
@@ -53,7 +54,7 @@ export let lastSavedBlobJSON = null;    // last state already saved in Supabase 
                                   // actual data is the same (see writeStateToSupabase)
 
 export function emptyAppStateBlob(){
-  const ym = todayISO().slice(0,7);
+  const ym = periodoActual();
   const catsBase = {};
   Object.keys(CATEGORY_SEED_DEFAULTS).forEach(function(k){ catsBase[k] = Object.assign({}, CATEGORY_SEED_DEFAULTS[k]); });
   const monthLabelObj = {}; monthLabelObj[ym] = monthLabelFor(ym);
@@ -72,6 +73,7 @@ export function emptyAppStateBlob(){
     presupuestoAvisosEnviados: {},
     months: [ym],
     monthLabel: monthLabelObj,
+    diaInicioPeriodo: 1,
     // A diferencia de categorías/medios de pago, no hay un valor "de ejemplo" razonable para
     // los nombres de personas con las que reparte gastos -- una cuenta nueva de verdad arranca
     // sin ninguno, no con los 4 nombres de la maqueta (Cata/Fran/Pancho/Mamá).
@@ -115,6 +117,7 @@ export function buildFullStateBlob(){
     metasInversion: INVESTMENT_GOALS, plataformas: PLATFORM_DATA, planificador: PLANNER,
     metasTotalChecks: TOTAL_GOAL_CHECKS, presupuestoAvisosEnviados: BUDGET_ALERTS_SENT,
     notasCategoria: NOTAS_CATEGORIA,
+    diaInicioPeriodo: getDiaInicioPeriodo(),
     months: MONTHS, monthLabel: MONTH_LABEL, contactos: CONTACTS, reglasGrupoCategoria: GROUP_CATEGORY_RULES,
     ultimoRespaldo: ultimoRespaldo
   });
@@ -148,6 +151,11 @@ export function applyStateBlob(blob){
   // menos "Efectivo" (lo que emptyAppStateBlob() ya siembra para una cuenta nueva).
   const mediosBlob = (blob.mediosPago && Object.keys(blob.mediosPago).length) ? blob.mediosPago : {efectivo:{nombre:'Efectivo', corto:'Efectivo', icon:'cash'}};
   Object.assign(PAYMENT_METHODS, mediosBlob);
+
+  // ANTES de tocar las transacciones: reparar las cuotas de más abajo ya calcula períodos
+  // (regenerateInstallmentsFor), y esos dependen de este ajuste. Un blob sin él (cuentas
+  // anteriores a que existiera) arranca en 1 = mes calendario, exactamente como siempre.
+  setDiaInicioPeriodo(blob.diaInicioPeriodo);
 
   setTransactions(blob.transacciones || []);
   // Repara datos viejos que hayan quedado "pendiente" con categoría ya asignada -- antes de que
@@ -197,13 +205,16 @@ export function applyStateBlob(blob){
   setTotalGoalChecks(blob.metasTotalChecks || {});
   setBudgetAlertsSent(blob.presupuestoAvisosEnviados || {});
 
-  const ym = todayISO().slice(0,7);
+  const ym = periodoActual();
   const meses = (blob.months && blob.months.length) ? blob.months.slice().sort() : [ym];
   MONTHS.length = 0;
   meses.forEach(function(m){ MONTHS.push(m); });
   Object.keys(MONTH_LABEL).forEach(function(k){ delete MONTH_LABEL[k]; });
   const ml = blob.monthLabel || {};
   MONTHS.forEach(function(m){ MONTH_LABEL[m] = ml[m] || monthLabelFor(m); });
+  // La lista guardada puede no incluir algún período que hoy sí existe (por ejemplo si el día de
+  // inicio cambió desde que se guardó): se completan los de todas las transacciones.
+  asegurarPeriodosDeTransacciones();
 
   setPlanner(blob.planificador || getPlannerDefaults());
 

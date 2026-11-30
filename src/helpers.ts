@@ -1,9 +1,11 @@
+import { periodoActual, periodoDe, periodoDeTx, sumarPeriodos } from './periodo';
 import { ensureMonthExists } from './shared-expenses';
 import { getTx } from './sheet';
 import { CATEGORIES, INVESTMENT_GOALS, PAYMENT_METHODS, PLATFORM_DATA, TRANSACTIONS, todayISO } from './state';
 import { GoalTerm, IncomeNature, Transaction } from './types';
 /* ===================== HELPERS ===================== */
-export function txsOfMonth(m){ return TRANSACTIONS.filter(t=>t.fecha.slice(0,7)===m); }
+// Las transacciones de un PERÍODO (ver periodo.ts) -- con inicio 1 es el mes calendario de siempre.
+export function txsOfMonth(m){ return TRANSACTIONS.filter(t=>periodoDeTx(t)===m); }
 // An investment-type transaction never categorizes to a Platform id directly anymore (see the
 // note on INVESTMENT_GOALS in state.ts) -- its categorias[].cat is either a Goal's id, or that
 // Goal's platform's "<platformId>__general" catch-all bucket. catInfo() resolves all three
@@ -108,8 +110,35 @@ export function lastSalaryTx(){
   const candidates = TRANSACTIONS.filter(t=>t.categorias.some(c=>c.cat==='sueldo')).slice().sort((a,b)=> b.fecha.localeCompare(a.fecha));
   return candidates[0] || null;
 }
+// "Sueldo esperado: 30 nov": la fecha en que se espera el ingreso de una categoría que se imputa
+// al mes de llegada, mientras todavía no llega. Es solo informativo -- NUNCA suma a ningún total.
+// Sale del último ingreso de ese tipo ya registrado: su día del mes, en el mes calendario del
+// período mirado (con imputación, el sueldo del período "2026-12" llega en diciembre).
+// Solo para el período en curso, o para el recién cerrado si su sueldo aún no llegó: un período
+// viejo sin sueldo registrado no es "esperado", es un dato que falta.
+export function sueldoEsperadoPara(periodo: string): string | null {
+  const imputadas = Object.keys(CATEGORIES).filter(k=>CATEGORIES[k].tipo==='ingreso' && CATEGORIES[k].imputaAlMesDeLlegada);
+  if(!imputadas.length) return null;
+  const hoyP = periodoActual();
+  if(periodo!==hoyP && periodo!==sumarPeriodos(hoyP,-1)) return null;
+  const ya = txsOfMonth(periodo).some(t=>t.tipo==='ingreso' && t.estado!=='no_es_gasto' && t.categorias.some(c=>imputadas.includes(c.cat)));
+  if(ya) return null;
+  const ultimo = TRANSACTIONS
+    .filter(t=>t.tipo==='ingreso' && t.categorias.some(c=>imputadas.includes(c.cat)))
+    .sort((a,b)=>b.fecha.localeCompare(a.fecha))[0];
+  if(!ultimo) return null;
+  const dia = parseInt(ultimo.fecha.slice(8,10),10);
+  const y = parseInt(periodo.slice(0,4),10), m = parseInt(periodo.slice(5,7),10);
+  const ultimoDiaMes = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const fecha = y+'-'+String(m).padStart(2,'0')+'-'+String(Math.min(dia,ultimoDiaMes)).padStart(2,'0');
+  // El período recién cerrado solo cuenta mientras su sueldo siga en el futuro.
+  if(periodo!==hoyP && fecha < todayISO()) return null;
+  return fecha;
+}
 export function currentMonthHasSalary(){
-  return txsOfMonth(todayISO().slice(0,7)).some(t=>t.categorias.some(c=>c.cat==='sueldo'));
+  // El período del sueldo, no el período en curso: si 'sueldo' se imputa al mes de llegada, el de
+  // hoy es el MES CALENDARIO (el del 30 nov es "2026-11" aunque hoy, 25 nov, ya corra "2026-12").
+  return txsOfMonth(periodoDe(todayISO(), 'sueldo')).some(t=>t.categorias.some(c=>c.cat==='sueldo'));
 }
 
 // Lightweight term chip for goals and platforms — doesn't restructure anything, it just lets
@@ -577,7 +606,7 @@ export function writeOffReceivable(expenseTxId, idx){
     origen:'manual'
   };
   TRANSACTIONS.push(newTx);
-  ensureMonthExists(newTx.fecha.slice(0,7));
+  ensureMonthExists(periodoDeTx(newTx));
   // La fila NO se borra: se marca. Ver la nota de arriba sobre el doble conteo.
   p.perdidaTxId = newTx.id;
   return true;
@@ -592,7 +621,7 @@ export function reimbursementTotalForMonths(monthKeys){
     (t.porCobrar||[]).forEach(p=>{
       if(p.tipo==='reembolso' && p.pagado && p.linkedTxId){
         const incomeTx = getTx(p.linkedTxId);
-        if(incomeTx && monthKeys.includes(incomeTx.fecha.slice(0,7))){
+        if(incomeTx && monthKeys.includes(periodoDeTx(incomeTx))){
           total += (p.montoRecibido!=null ? p.montoRecibido : 0);
           count++;
         }

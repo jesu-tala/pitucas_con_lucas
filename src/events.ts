@@ -1,9 +1,10 @@
+import { periodoActual, periodoDe, periodoDeTx, getDiaInicioPeriodo, DIA_INICIO_MIN, DIA_INICIO_MAX } from './periodo';
 import { FILTRO_APORTE_FIJO, allCollected, applyCuotaMonto, applyLockRule, applyUnexpectedReimbursement, catInfo, writeOffReceivable, deshacerWriteOff, dayLabel, paymentMethodInfo, receivableTotal, hasReceivableType, receivablesLinkedFrom, removeIncomeAssignment, assignIncomeToReceivable } from './helpers';
 import { categoryFillCss, nextCategoryHue } from './category-colors';
 import { enterDemoMode, exitDemoMode } from './demo';
 import { navClearType, navDepth, navPeek, navPop, navPopIfTop, navPush, NavFrame } from './nav';
 import { render } from './render';
-import { ensureMonthExists, formatEditableNumber, liveFormatThousands, regenerateInstallmentsFor, safeEvalExpr, safeEvalMoneyExpr, stripThousandsMarks, computeShareAmounts, shareAmountsSum, commitPersonaSplit, defaultPersonaSplitDraft, draftFromExistingSplit, draftFromExistingGroupSplit, participantsOfGroup, resetCustomValuesOnMembershipChange } from './shared-expenses';
+import { aplicarDiaInicioPeriodo, asegurarPeriodosDeTransacciones, ensureMonthExists, formatEditableNumber, liveFormatThousands, regenerateInstallmentsFor, safeEvalExpr, safeEvalMoneyExpr, stripThousandsMarks, computeShareAmounts, shareAmountsSum, commitPersonaSplit, defaultPersonaSplitDraft, draftFromExistingSplit, draftFromExistingGroupSplit, participantsOfGroup, resetCustomValuesOnMembershipChange } from './shared-expenses';
 import { receiptItemIdCounter, receiptTotal, closeSheet, currentEditableTx, getTx, saveReceipt, paymentMethodIdCounter, nextReceiptItemId, openReceiptFlow, openFilterSheet, openLinkFromIncome, openLinkFromPending, openNewTxSheet, openEliminarTx, openSheet, renderReceiptItemsTotalsSummary, renderSheet, saveDraftTx, setPaymentMethodIdCounter, defaultAssignAmount, conversionInnerHtml, openNotaCategoria} from './sheet';
 import { convertirUSDaCLP, tipoCambioUSDCLP, tipoCambioCacheado } from './currency';
 import { CATEGORIES, CONTACTS, GROUPS, GROUP_PARTICIPANTS, GROUP_CATEGORY_RULES, TRANSFER_INFO, PAYMENT_METHODS, SPENDING_GOAL_PCT, INVESTMENT_GOALS, TOTAL_GOAL_CHECKS, MONTHS, PLANNER, PLATFORM_DATA, BUDGETS, TRANSACTIONS, goalIdCounter, money, moneyPlain, monthlyBudgetTotal, setTransferInfo, setInvestmentGoals, setGoalIdCounter, setMonthlyBudgetTotal, setSubtabDrag, setSuppressNextSubtabClick, setTransactions, state, subtabDrag, suppressNextSubtabClick, todayISO, setUltimoRespaldo, setNotaCategoria} from './state';
@@ -231,7 +232,7 @@ phone.addEventListener('click', function(e: any){
   }
 
   const dismissSueldo = e.target.closest('[data-dismiss-salary-suggestion]');
-  if(dismissSueldo){ state.salaryBannerDismissedMonth = todayISO().slice(0,7); renderTransactionsView(); return; }
+  if(dismissSueldo){ state.salaryBannerDismissedMonth = periodoDe(todayISO(), 'sueldo'); renderTransactionsView(); return; }
 
   const confirmSueldo = e.target.closest('[data-confirm-salary-suggestion]');
   if(confirmSueldo){ openSalarySuggestionSheet(confirmSueldo.getAttribute('data-confirm-salary-suggestion')); return; }
@@ -793,8 +794,8 @@ phone.addEventListener('click', function(e: any){
     state.editingGoalId = id;
     state.confirmDeleteGoalId = null; // a stale "are you sure?" from a different goal shouldn't carry over
     state.goalDraft = meta
-      ? {nombre:meta.nombre, montoObjetivo:meta.montoObjetivo!=null?String(meta.montoObjetivo):'', aporteMensualMeta:meta.aporteMensualMeta!=null?String(meta.aporteMensualMeta):'', aportadoInicial:String(meta.startingAmount||0), mesInicio:meta.startMonth||todayISO().slice(0,7), plazo:meta.plazo||'', comision:meta.comision!=null?String(meta.comision):''}
-      : {nombre:'', montoObjetivo:'', aporteMensualMeta:'', aportadoInicial:'', mesInicio:todayISO().slice(0,7), plazo:'', comision:''};
+      ? {nombre:meta.nombre, montoObjetivo:meta.montoObjetivo!=null?String(meta.montoObjetivo):'', aporteMensualMeta:meta.aporteMensualMeta!=null?String(meta.aporteMensualMeta):'', aportadoInicial:String(meta.startingAmount||0), mesInicio:meta.startMonth||periodoActual(), plazo:meta.plazo||'', comision:meta.comision!=null?String(meta.comision):''}
+      : {nombre:'', montoObjetivo:'', aporteMensualMeta:'', aportadoInicial:'', mesInicio:periodoActual(), plazo:'', comision:''};
     renderInvestmentsView();
     return;
   }
@@ -807,7 +808,7 @@ phone.addEventListener('click', function(e: any){
     if(PLATFORM_DATA[addGoalPlatformId] && PLATFORM_DATA[addGoalPlatformId].sinValuacion) return;
     state.editingGoalId = 'nueva';
     state.addGoalPlatformId = addGoalPlatformId;
-    state.goalDraft = {nombre:'', montoObjetivo:'', aporteMensualMeta:'', aportadoInicial:'', mesInicio:todayISO().slice(0,7), plazo:'', comision:''};
+    state.goalDraft = {nombre:'', montoObjetivo:'', aporteMensualMeta:'', aportadoInicial:'', mesInicio:periodoActual(), plazo:'', comision:''};
     renderInvestmentsView();
     return;
   }
@@ -848,7 +849,7 @@ phone.addEventListener('click', function(e: any){
     const aportadoInicialVal = aportadoInicialRaw==='' ? 0 : safeEvalExpr(aportadoInicialRaw);
     const startingAmount = (aportadoInicialVal!==null && aportadoInicialVal>=0) ? Math.round(aportadoInicialVal) : 0;
     const mesInicioRaw = (state.goalDraft.mesInicio||'').trim();
-    const startMonth = /^\d{4}-\d{2}$/.test(mesInicioRaw) ? mesInicioRaw : todayISO().slice(0,7);
+    const startMonth = /^\d{4}-\d{2}$/.test(mesInicioRaw) ? mesInicioRaw : periodoActual();
     if(nombre && objetivoValido && aporteValido){
       const montoObjetivo = (objetivoRaw!=='' && objetivoVal!==null) ? Math.round(objetivoVal) : undefined;
       const aporteMensualMeta = (aporteRaw!=='' && aporteVal!==null) ? Math.round(aporteVal) : undefined;
@@ -905,7 +906,7 @@ phone.addEventListener('click', function(e: any){
       state.openPlatformId = platId;
       state.editingGoalId = 'nueva';
       state.addGoalPlatformId = platId;
-      state.goalDraft = {nombre:'', montoObjetivo:'', aporteMensualMeta:'', aportadoInicial:'', mesInicio:todayISO().slice(0,7), plazo:'', comision:''};
+      state.goalDraft = {nombre:'', montoObjetivo:'', aporteMensualMeta:'', aportadoInicial:'', mesInicio:periodoActual(), plazo:'', comision:''};
       toast('Crea tu meta y vuelve a clasificar esta transacción');
     } else {
       toast('Primero agrega una plataforma de inversión');
@@ -969,7 +970,7 @@ phone.addEventListener('click', function(e: any){
     const comisionRaw = state.platformDraft.comision.trim();
     const comisionVal = comisionRaw==='' ? null : safeEvalExpr(comisionRaw);
     if(valor!==null && valor>=0){
-      const mesActual = todayISO().slice(0,7);
+      const mesActual = periodoActual();
       PLATFORM_DATA[id].valorHistorial[mesActual] = Math.round(valor);
       PLATFORM_DATA[id].fechaActualizacion = todayISO();
       PLATFORM_DATA[id].tasaAnual = (tasaRaw!=='' && tasa!==null) ? tasa : null;
@@ -2142,7 +2143,7 @@ phone.addEventListener('click', function(e: any){
   const addCatBtn = e.target.closest('[data-add-cat]');
   if(addCatBtn){
     state.editingCategoryId = 'nueva';
-    state.catDraft = {nombre:'', tipo:'gasto', colorHue:nextCategoryHue(CATEGORIES,'gasto'), colorHueTouched:false, icon:'🏷️'};
+    state.catDraft = {nombre:'', tipo:'gasto', colorHue:nextCategoryHue(CATEGORIES,'gasto'), colorHueTouched:false, icon:'🏷️', imputaAlMesDeLlegada:false};
     renderMenuView();
     return;
   }
@@ -2152,7 +2153,7 @@ phone.addEventListener('click', function(e: any){
     const c = CATEGORIES[id];
     state.editingCategoryId = id;
     state.confirmDeleteCatId = null; // a stale "are you sure?" from a different category shouldn't carry over
-    state.catDraft = {nombre:c.nombre, tipo:c.tipo, colorHue:c.colorHue, colorHueTouched:true, icon:c.icon};
+    state.catDraft = {nombre:c.nombre, tipo:c.tipo, colorHue:c.colorHue, colorHueTouched:true, icon:c.icon, imputaAlMesDeLlegada:!!c.imputaAlMesDeLlegada};
     renderMenuView();
     return;
   }
@@ -2166,15 +2167,36 @@ phone.addEventListener('click', function(e: any){
     const d = state.catDraft;
     if(!d.nombre.trim()){ toast('Ponle un nombre a la categoría'); return; }
     if(idAttr==='nueva'){
-      CATEGORIES['cat_'+Date.now()] = {nombre:d.nombre.trim(), tipo:d.tipo, colorHue:d.colorHue, icon:d.icon};
+      const nueva: any = {nombre:d.nombre.trim(), tipo:d.tipo, colorHue:d.colorHue, icon:d.icon};
+      if(d.tipo==='ingreso' && d.imputaAlMesDeLlegada) nueva.imputaAlMesDeLlegada = true;
+      CATEGORIES['cat_'+Date.now()] = nueva;
       toast('Categoría creada');
     } else {
       CATEGORIES[idAttr].nombre = d.nombre.trim();
       CATEGORIES[idAttr].colorHue = d.colorHue;
       CATEGORIES[idAttr].icon = d.icon;
+      // Solo una categoría de ingreso puede imputarse al mes de llegada. Cuando se apaga, la
+      // propiedad se borra en vez de quedar en false: así las categorías que nunca lo usaron
+      // quedan idénticas a como estaban guardadas.
+      if(CATEGORIES[idAttr].tipo==='ingreso' && d.imputaAlMesDeLlegada) CATEGORIES[idAttr].imputaAlMesDeLlegada = true;
+      else delete CATEGORIES[idAttr].imputaAlMesDeLlegada;
+      // Cambiar esto cambia en qué período cae cada transacción de la categoría: la lista de
+      // períodos conocidos puede necesitar uno que antes no existía.
+      asegurarPeriodosDeTransacciones();
       toast('Categoría actualizada');
     }
     state.editingCategoryId = null;
+    renderMenuView();
+    return;
+  }
+  const saveDiaInicioBtn = e.target.closest('[data-save-dia-inicio]');
+  if(saveDiaInicioBtn){
+    const raw = state.diaInicioDraft!=='' ? state.diaInicioDraft : String(getDiaInicioPeriodo());
+    const n = parseInt(String(raw).replace(/\D/g,''),10);
+    if(!(n>=DIA_INICIO_MIN && n<=DIA_INICIO_MAX)){ toast('Pon un día entre '+DIA_INICIO_MIN+' y '+DIA_INICIO_MAX); return; }
+    aplicarDiaInicioPeriodo(n);
+    state.diaInicioDraft = '';
+    toast(n===1 ? 'Listo: el mes vuelve a partir el día 1' : 'Listo: el mes parte el día '+n);
     renderMenuView();
     return;
   }
@@ -2886,7 +2908,7 @@ phone.addEventListener('input', function(e: any){
     const tx = getTx(txFieldFecha.getAttribute('data-tx'));
     if(tx){
       tx.fecha = txFieldFecha.value;
-      ensureMonthExists(tx.fecha.slice(0,7));
+      ensureMonthExists(periodoDeTx(tx));
       const hintEl = document.querySelector('.edit-day-hint');
       if(hintEl) hintEl.textContent = dayLabel(tx.fecha);
       const metaEl = document.querySelector('.sheet-top .meta');
@@ -2979,6 +3001,16 @@ phone.addEventListener('input', function(e: any){
     const esValor = newPlatformFieldName==='valor';
     state.newPlatformDraft[newPlatformFieldName] = esValor ? stripThousandsMarks(newPlatformField.value) : newPlatformField.value;
     if(esValor) liveFormatThousands(newPlatformField);
+    return;
+  }
+  const diaInicioField = e.target.closest('[data-dia-inicio-field]');
+  if(diaInicioField){
+    state.diaInicioDraft = diaInicioField.value.replace(/\D/g,'');
+    return;
+  }
+  const catDraftImputa = e.target.closest('[data-cat-draft-imputa]');
+  if(catDraftImputa){
+    state.catDraft.imputaAlMesDeLlegada = !!catDraftImputa.checked;
     return;
   }
   const catDraftField = e.target.closest('[data-cat-draft-field]');

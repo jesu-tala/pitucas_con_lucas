@@ -1,3 +1,4 @@
+import { periodoActual, etiquetaRango, etiquetaRangoAnio } from '../periodo';
 import { esc } from '../esc';
 import { catInfo, catBucketId, catNetAmount, catTotalAmount, metasContables, netExpenseTx, netIncomeFactor, lastSalaryTx } from '../helpers';
 import { categoryFillCss } from '../category-colors';
@@ -201,7 +202,7 @@ export function monthlyInvestmentGoalCLP(){
 // registered; if not (just starting the month), your last known salary, more stable than
 // comparing against $0.
 export function referenceMonthlyIncome(){
-  const monthIncome = monthTotals(todayISO().slice(0,7)).ingresos;
+  const monthIncome = monthTotals(periodoActual()).ingresos;
   if(monthIncome>0) return monthIncome;
   const last = lastSalaryTx();
   return last ? last.monto : 0;
@@ -287,7 +288,7 @@ export function monthSwitcherHtml(){
   const month = MONTHS[state.monthIndex];
   return '<div class="month-switcher">'+
       '<button data-month-nav="-1" '+(state.monthIndex<=0?'disabled':'')+' aria-label="Mes anterior">'+ICONS.chevL+'</button>'+
-      '<span class="m-label">'+MONTH_LABEL[month]+'</span>'+
+      '<span class="m-label">'+MONTH_LABEL[month]+(etiquetaRango(month) ? '<span class="m-range">'+etiquetaRango(month)+'</span>' : '')+'</span>'+
       '<button data-month-nav="1" '+(state.monthIndex>=MONTHS.length-1?'disabled':'')+' aria-label="Mes siguiente">'+ICONS.chevR+'</button>'+
     '</div>';
 }
@@ -296,5 +297,6 @@ export function monthSwitcherHtml(){
 // — so this is a plain label, not an interactive control, just reusing the same
 // .month-switcher/.m-label classes so it lines up visually with month mode.
 export function yearSwitcherHtml(year){
-  return '<div class="month-switcher"><span class="m-label">Año '+year+'</span></div>';
+  const rango = etiquetaRangoAnio(year);
+  return '<div class="month-switcher"><span class="m-label">Año '+year+(rango ? '<span class="m-range">'+rango+'</span>' : '')+'</span></div>';
 }

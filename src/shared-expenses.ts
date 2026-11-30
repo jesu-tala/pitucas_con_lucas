@@ -1,3 +1,4 @@
+import { periodoActual, periodoDeTx, setDiaInicioPeriodo } from './periodo';
 import { getTx } from './sheet';
 import { SHARED_EXPENSES, GROUP_PARTICIPANTS, MONTHS_LONG, MONTHS, MONTH_LABEL, PAID_BALANCES, TRANSACTIONS, setTransactions, state } from './state';
 import { SharedExpense, ExpenseSplit, GroupParticipant, ParticipantBalance, SuggestedTransfer, SplitType, Transaction, ReceivableItem } from './types';
@@ -454,6 +455,32 @@ export function ensureMonthExists(ym){
   }
   state.monthIndex = Math.min(state.monthIndex, MONTHS.length-1);
 }
+// Completa MONTHS con el período de cada transacción (y el de hoy), sin quitar ninguno. Hace falta
+// cuando cambia el día de inicio: la lista de períodos que la app conoce se guardó con la regla
+// anterior, y un período nuevo (el que ahora contiene fechas que antes caían en otro) tendría
+// transacciones pero no aparecería en el selector.
+export function asegurarPeriodosDeTransacciones(){
+  TRANSACTIONS.forEach(t=>{
+    const ym = periodoDeTx(t);
+    if(!MONTHS.includes(ym)){ MONTHS.push(ym); }
+    if(!MONTH_LABEL[ym]) MONTH_LABEL[ym] = monthLabelFor(ym);
+  });
+  const hoy = periodoActual();
+  if(!MONTHS.includes(hoy)){ MONTHS.push(hoy); }
+  if(!MONTH_LABEL[hoy]) MONTH_LABEL[hoy] = monthLabelFor(hoy);
+  MONTHS.sort();
+}
+// Cambia el día de inicio del período y deja la app consistente con el valor nuevo. No toca
+// ninguna transacción guardada (el período se calcula siempre desde la fecha): solo completa la
+// lista de períodos conocidos y devuelve la vista al período de hoy.
+export function aplicarDiaInicioPeriodo(v: any): number {
+  const n = setDiaInicioPeriodo(v);
+  asegurarPeriodosDeTransacciones();
+  state.monthIndex = MONTHS.indexOf(periodoActual());
+  state.categoryFilterMonth = null;
+  state.evolutionSelectedMonth = null;
+  return n;
+}
 export function dateForInstallment(rootFecha, monthsAhead){
   const ym = monthAddStr(rootFecha.slice(0,7), monthsAhead);
   const day = parseInt(rootFecha.slice(8,10),10);
@@ -467,7 +494,9 @@ export function regenerateInstallmentsFor(rootId){
   if(root && root.cuotas && root.cuotas.total>1){
     for(let k=2;k<=root.cuotas.total;k++){
       const fecha = dateForInstallment(root.fecha, k-1);
-      ensureMonthExists(fecha.slice(0,7));
+      // El período de ESTA cuota (por su propia fecha de cobro), no el de la compra original: cada
+      // cuota cae en el período que le toca.
+      ensureMonthExists(periodoDeTx({fecha, categorias: root.categorias}));
       TRANSACTIONS.push({
         id: root.id+'-c'+k, fecha, hora: root.hora, comercio: root.comercio, monto: root.monto,
         medio: root.medio, tipo: root.tipo, recurrencia: root.recurrencia, estado:'confirmado',

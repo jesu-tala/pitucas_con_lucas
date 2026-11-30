@@ -323,6 +323,10 @@ export interface Category {
   // as other categories come and go). The user can still override it by hand afterwards.
   colorHue: number;
   icon: string;     // an ICONS name, or a bare emoji (see catIconMarkup)
+  // Solo tiene sentido en una categoría de ingreso (el sueldo): en vez de la regla del día de
+  // inicio del período, usa el MES CALENDARIO de su fecha. El sueldo del 30 nov paga el período
+  // que cerró el 19 nov, así que cae en "2026-11". Ver periodo.ts. Ausente = desactivado.
+  imputaAlMesDeLlegada?: boolean;
 }
 
 export interface PaymentMethod {
